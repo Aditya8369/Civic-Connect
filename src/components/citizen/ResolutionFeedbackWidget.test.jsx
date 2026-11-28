@@ -111,7 +111,7 @@ describe('ResolutionFeedbackWidget (Issue #162)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit feedback' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(expectedMessage)
-    expect(screen.getByRole('radio', { name: 'Unsatisfied' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: 'Unsatisfied' })).toBeChecked()
     expect(screen.getByRole('button', { name: 'Incomplete' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Submit feedback' })).toBeEnabled()
     expect(screen.queryByTestId('resolution-feedback-stamp')).not.toBeInTheDocument()

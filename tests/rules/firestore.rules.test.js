@@ -80,7 +80,7 @@ function daysAgo(days) {
 function feedbackPayload(overrides = {}) {
   return {
     rating: 5,
-    tags: ['Prompt', 'Clean Work'],
+    tags: ['Prompt', 'Clean Work', 'Delayed', 'Incomplete'],
     comment: 'Repaired quickly and thoroughly.',
     attachment: null,
     submittedAt: serverTimestamp(),

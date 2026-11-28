@@ -207,21 +207,26 @@ export function ResolutionFeedbackWidget({ issueId, title, feedback }) {
                   {SATISFACTION_OPTIONS.map(({ label, rating: optionRating, Icon }) => {
                     const selected = rating === optionRating
                     return (
-                      <button
-                        key={label}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        aria-label={label}
-                        onClick={() => setRating(optionRating)}
-                        className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center text-sm font-semibold transition-all hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 ${selected
-                          ? 'border-primary-600 bg-primary-50 text-primary-900 shadow-sm ring-1 ring-primary-500 dark:bg-primary-950/40 dark:text-primary-100'
-                          : 'border-gray-200 bg-background text-muted-foreground hover:border-primary-300 dark:border-gray-700'
-                        }`}
-                      >
-                        <Icon className="h-7 w-7" aria-hidden="true" />
-                        {label}
-                      </button>
+                      <label key={label} className="cursor-pointer">
+                        <input
+                          required
+                          type="radio"
+                          name="resolution-satisfaction"
+                          value={optionRating}
+                          checked={selected}
+                          onChange={() => setRating(optionRating)}
+                          className="peer sr-only"
+                        />
+                        <span
+                          className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center text-sm font-semibold transition-all hover:-translate-y-0.5 hover:shadow-sm peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 ${selected
+                            ? 'border-primary-600 bg-primary-50 text-primary-900 shadow-sm ring-1 ring-primary-500 dark:bg-primary-950/40 dark:text-primary-100'
+                            : 'border-gray-200 bg-background text-muted-foreground hover:border-primary-300 dark:border-gray-700'
+                          }`}
+                        >
+                          <Icon className="h-7 w-7" aria-hidden="true" />
+                          {label}
+                        </span>
+                      </label>
                     )
                   })}
                 </div>
