@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 
 import { ResolutionFeedbackWidget } from './ResolutionFeedbackWidget'
@@ -69,7 +69,7 @@ describe('ResolutionFeedbackWidget (Issue #162)', () => {
       voice: null,
     })
 
-    resolveSubmission()
+    await act(async () => resolveSubmission())
     expect(await screen.findByTestId('resolution-feedback-stamp')).toHaveTextContent(
       'Partially Satisfied'
     )

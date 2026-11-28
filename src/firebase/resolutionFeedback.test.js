@@ -69,6 +69,17 @@ describe('resolution feedback', () => {
     expect(mocks.run).not.toHaveBeenCalled()
   })
 
+  it('rechecks eligibility inside the transaction and prevents a duplicate submission', async () => {
+    mocks.get.mockResolvedValue({
+      data: () => ({ ...issue, feedback: { rating: 5, tags: ['Prompt'] } }),
+    })
+
+    await expect(submitResolutionFeedback('issue', input)).rejects.toThrow(
+      'Feedback has already been submitted'
+    )
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
   it('rejects when Firestore does not commit', async () => {
     mocks.run.mockRejectedValueOnce(new Error('Connection lost'))
     await expect(submitResolutionFeedback('issue', input)).rejects.toThrow('Connection lost')
