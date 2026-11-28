@@ -125,6 +125,7 @@ service cloud.firestore {
         let allowedFields = [
           'complaintId', 'title', 'description', 'category', 'address',
           'latitude', 'longitude', 'status', 'department', 'reportedBy',
+          'severity', 'priority', 'aiTriage',
           'imageUrl', 'photos', 'audioNote', 'endorsedBy', 'endorsementCount',
           'upvotedBy', 'upvotesCount', 'createdAt', 'updatedAt',
           'wardId', 'ward', 'wardName', 'zoneName'
@@ -142,6 +143,23 @@ service cloud.firestore {
                isNonEmptyString(data.title, 200) &&
                isNonEmptyString(data.description, 2000) &&
                isNonEmptyString(data.category, 50) &&
+               isOptionalString(data.get('severity', null), 20) &&
+               isOptionalString(data.get('priority', null), 20) &&
+               (data.get('aiTriage', null) == null ||
+                 (data.aiTriage is map &&
+                  data.aiTriage.keys().hasOnly([
+                    'category', 'department', 'confidence', 'severity',
+                    'source', 'suggestedTitle', 'suggestedDescription'
+                  ]) &&
+                  isOptionalString(data.aiTriage.get('category', null), 50) &&
+                  isOptionalString(data.aiTriage.get('department', null), 100) &&
+                  (data.aiTriage.get('confidence', null) == null ||
+                   (data.aiTriage.confidence is number &&
+                    data.aiTriage.confidence >= 0 && data.aiTriage.confidence <= 1)) &&
+                  isOptionalString(data.aiTriage.get('severity', null), 20) &&
+                  isOptionalString(data.aiTriage.get('source', null), 50) &&
+                  isOptionalString(data.aiTriage.get('suggestedTitle', null), 200) &&
+                  isOptionalString(data.aiTriage.get('suggestedDescription', null), 2000))) &&
                isOptionalString(data.get('address', null), 300) &&
                isOptionalLatitude(data.get('latitude', null)) &&
                isOptionalLongitude(data.get('longitude', null)) &&
