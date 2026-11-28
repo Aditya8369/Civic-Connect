@@ -202,7 +202,7 @@ service cloud.firestore {
 
       function isResolutionFeedback() {
         let feedback = request.resource.data.get('feedback', {});
-        let allowedTags = ['Quick response', 'Courteous staff', 'Clean finish'];
+        let allowedTags = ['Prompt', 'Clean Work', 'Delayed', 'Incomplete'];
         let tags = feedback.get('tags', []);
         let comment = feedback.get('comment', '');
         let attachment = feedback.get('attachment', null);
@@ -211,7 +211,7 @@ service cloud.firestore {
                request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['feedback', 'updatedAt']) &&
                feedback.keys().hasOnly(['rating', 'tags', 'comment', 'attachment', 'submittedAt']) &&
-               feedback.rating is int && feedback.rating >= 1 && feedback.rating <= 5 &&
+               feedback.rating is int && feedback.rating in [1, 3, 5] &&
                tags is list && tags.hasOnly(allowedTags) &&
                tags.size() == tags.toSet().size() &&
                comment is string && comment.size() <= 1000 &&

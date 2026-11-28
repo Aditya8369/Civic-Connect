@@ -37,7 +37,7 @@ import {
   DISPUTE_REASONS,
 } from '@/firebase/complaintLifecycle'
 import { uploadDisputePhoto, uploadDisputeAudio, deleteComplaintEvidence } from '@/firebase/storage'
-import { ResolutionFeedback } from '@/components/citizen/ResolutionFeedback'
+import { ResolutionFeedbackWidget } from '@/components/citizen/ResolutionFeedbackWidget'
 import VoiceRecorder from '@/components/citizen/VoiceRecorder'
 import { MilestoneCelebrationBanner } from '@/components/citizen/MilestoneCelebrationBanner'
 import { PrintableGrievanceReceipt } from '@/components/citizen/PrintableGrievanceReceipt'
@@ -832,24 +832,13 @@ export function ComplaintDetailsPage() {
           <div className="lg:col-span-2 space-y-6">
             <MilestoneCelebrationBanner complaint={complaint} />
 
-            {complaint.status === 'Resolved' && complaint.reportedBy === user?.uid && !complaint.feedback && (
-              <div
-                data-testid="satisfaction-rating-prompt"
-                className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200 shadow-xs"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white font-bold text-lg shadow-xs">
-                    ★
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Rate Your Resolution</h4>
-                    <p className="text-xs text-gray-600 dark:text-gray-300">
-                      Please rate the municipal resolution (1–5 stars) and share quick feedback to help improve civic services.
-                    </p>
-                  </div>
-                </div>
-                <ResolutionFeedback key={id} issueId={id} title={complaint.title} feedback={complaint.feedback} />
-              </div>
+            {isOwner && complaint.status === 'Resolved' && (
+              <ResolutionFeedbackWidget
+                key={id}
+                issueId={id}
+                title={complaint.title}
+                feedback={complaint.feedback}
+              />
             )}
 
             <motion.div
@@ -1243,17 +1232,7 @@ export function ComplaintDetailsPage() {
               </Card>
             </motion.div>
 
-            {complaint.status === 'Resolved' && complaint.reportedBy === user?.uid && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Resolution feedback</CardTitle>
-                  <CardDescription>Tell us how the work went.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <ResolutionFeedback key={id} issueId={id} title={complaint.title} feedback={complaint.feedback} />
-                </CardContent>
-              </Card>
-            )}
+
           </div>
 
           <div className="space-y-6">
