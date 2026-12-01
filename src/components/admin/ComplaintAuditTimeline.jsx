@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '@/firebase/services'
-import { formatEventDate } from '@/firebase/complaintEvents'
+import { formatEventDate, verifyAuditChain } from '@/firebase/complaintEvents'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 
@@ -42,7 +42,26 @@ export function ComplaintAuditTimeline({
   error = null,
 }) {
   const [profiles, setProfiles] = useState({})
+  const [chainVerification, setChainVerification] = useState(null)
   const profileCache = useRef({})
+
+  useEffect(() => {
+    let active = true
+    if (!Array.isArray(events) || events.length === 0) {
+      setChainVerification(null)
+      return undefined
+    }
+    verifyAuditChain(events, complaint?.auditChainHeadHash || null)
+      .then((res) => {
+        if (active) setChainVerification(res)
+      })
+      .catch(() => {
+        if (active) setChainVerification(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [events, complaint?.auditChainHeadHash])
 
   // Resolve actor profiles for events
   useEffect(() => {
@@ -146,9 +165,29 @@ export function ComplaintAuditTimeline({
             Activity & Audit History
           </CardTitle>
           {hasEvents && (
-            <Badge variant="outline" className="text-xs font-normal">
-              {events.length} {events.length === 1 ? 'event' : 'events'}
-            </Badge>
+            <div className="flex items-center gap-2">
+              {chainVerification?.status === 'verified' && (
+                <Badge
+                  variant="outline"
+                  className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs font-medium flex items-center gap-1"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Audit Trail Verified
+                </Badge>
+              )}
+              {chainVerification?.status === 'tampered' && (
+                <Badge
+                  variant="destructive"
+                  className="text-xs font-medium flex items-center gap-1"
+                >
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  Integrity Mismatch
+                </Badge>
+              )}
+              <Badge variant="outline" className="text-xs font-normal">
+                {events.length} {events.length === 1 ? 'event' : 'events'}
+              </Badge>
+            </div>
           )}
         </div>
       </CardHeader>

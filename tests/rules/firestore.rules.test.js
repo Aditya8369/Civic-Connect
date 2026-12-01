@@ -1507,4 +1507,68 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
       )
     })
   })
+
+  describe('Hash-Chain Audit Events Immutability & Sequence (Issue #320)', () => {
+    const issueId = 'issue-audit-chain-1'
+
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore()
+        await setDoc(doc(db, 'issues', issueId), makeIssue({
+          auditEventCount: 0,
+        }))
+      })
+    })
+
+    it('accepts valid chained audit event with monotonic sequence and valid SHA-256 hex hashes', async () => {
+      const adminDb = testEnv.authenticatedContext('admin-carol', { role: 'admin' }).firestore()
+      const eventRef = doc(adminDb, 'issues', issueId, 'events', 'evt-1')
+
+      await assertSucceeds(
+        setDoc(eventRef, {
+          timestamp: serverTimestamp(),
+          actorUid: 'admin-carol',
+          action: 'Department assigned',
+          previousStatus: 'Pending',
+          newStatus: 'In Progress',
+          remarks: 'Assigned to Roads',
+          sequence: 1,
+          prevHash: '0'.repeat(64),
+          eventHash: 'a'.repeat(64),
+        })
+      )
+
+      // Event documents are strictly immutable
+      await assertFails(updateDoc(eventRef, { remarks: 'Tampered' }))
+      await assertFails(deleteDoc(eventRef))
+    })
+
+    it('rejects out-of-sequence or malformed hash-chain audit events', async () => {
+      const adminDb = testEnv.authenticatedContext('admin-carol', { role: 'admin' }).firestore()
+
+      // Out-of-order sequence (2 instead of 1)
+      await assertFails(
+        setDoc(doc(adminDb, 'issues', issueId, 'events', 'evt-bad-seq'), {
+          timestamp: serverTimestamp(),
+          actorUid: 'admin-carol',
+          action: 'Department assigned',
+          sequence: 2,
+          prevHash: '0'.repeat(64),
+          eventHash: 'a'.repeat(64),
+        })
+      )
+
+      // Malformed hash
+      await assertFails(
+        setDoc(doc(adminDb, 'issues', issueId, 'events', 'evt-bad-hash'), {
+          timestamp: serverTimestamp(),
+          actorUid: 'admin-carol',
+          action: 'Department assigned',
+          sequence: 1,
+          prevHash: 'not-a-sha256-hash',
+          eventHash: 'a'.repeat(64),
+        })
+      )
+    })
+  })
 })
