@@ -22,6 +22,23 @@ service cloud.firestore {
       );
     }
 
+    function isOfficer() {
+      return isAuthenticated() && (
+        request.auth.token.get('role', null) == 'officer' ||
+        (request.auth.token.get('role', null) == null &&
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) == 'officer')
+      );
+    }
+
+    function isAssignedOfficerToIssue(issueData) {
+      return isAuthenticated() && (
+        issueData.get('assignedOfficerUid', null) == request.auth.uid ||
+        issueData.get('assignedOfficerId', null) == request.auth.uid ||
+        issueData.get('assignedWorker', {}).get('officerId', null) == request.auth.uid
+      );
+    }
+
     function isNonEmptyString(value, maxLength) {
       return value is string && value.size() > 0 && value.size() <= maxLength;
     }
@@ -313,22 +330,49 @@ service cloud.firestore {
                request.resource.data.updatedAt == request.time;
       }
 
-      // Complaints are community-visible to signed-in residents (CommunityFeed,
-      // public map, duplicate detection and consolidated-ticket lookup). Private
-      // collections such as profiles, notifications and offline receipts remain
-      // strictly owner-scoped below.
-      allow read: if isAuthenticated();
+      function isOfficerFieldWorkUpdate() {
+        let diff = request.resource.data.diff(resource.data);
+        let proof = request.resource.data.get('resolutionProof', null);
+        return isOfficer() &&
+               isAssignedOfficerToIssue(resource.data) &&
+               resource.data.status == 'In Progress' &&
+               request.resource.data.status == 'Pending Verification' &&
+               diff.affectedKeys().hasOnly([
+                 'status', 'resolutionNotes', 'resolutionProof', 'resolutionPhotos',
+                 'verificationDeadline', 'submittedForVerificationBy',
+                 'submittedForVerificationAt', 'workloadReleased', 'updatedAt'
+               ]) &&
+               isNonEmptyString(request.resource.data.get('resolutionNotes', ''), 2000) &&
+               proof is map &&
+               proof.get('path', '') is string &&
+               proof.get('path', '').matches('^complaint-resolution-proof/.*') &&
+               isNonEmptyString(proof.get('downloadUrl', ''), 2048) &&
+               request.resource.data.get('submittedForVerificationBy', null) == request.auth.uid &&
+               request.resource.data.get('submittedForVerificationAt', null) == request.time &&
+               request.resource.data.get('updatedAt', null) == request.time;
+      }
+
+      // Complaints are community-visible to signed-in citizens (CommunityFeed,
+      // public map, duplicate detection and consolidated-ticket lookup).
+      // Field officers are strictly scoped to complaints assigned to them.
+      allow read: if isAdmin() ||
+                    (isOfficer() && isAssignedOfficerToIssue(resource.data)) ||
+                    (isAuthenticated() && !isOfficer());
 
       // Complaint creation is strictly Pending and owned by the author
-      allow create: if isAuthenticated() && isValidComplaintCreate();
+      allow create: if isAuthenticated() && !isOfficer() && isValidComplaintCreate();
 
-      // Citizen updates are restricted to Pending edits, appeals, feedback, resolution acceptance/dispute, or voting; admins have full workflow access
-      allow update: if (isAuthenticated() && (
+      // Citizen updates are restricted to Pending edits, appeals, feedback, resolution acceptance/dispute, or voting;
+      // Field officers may only transition assigned In Progress complaints to Pending Verification with proof;
+      // Admins have full workflow access.
+      allow update: if (isAuthenticated() && !isOfficer() && (
                         (resource.data.reportedBy == request.auth.uid &&
                           (isValidCitizenPendingEdit() || isCitizenAppeal() || isResolutionFeedback() || isCitizenAcceptResolution() || isCitizenDisputeResolution())) ||
                         isCitizenUpvote() ||
                         isCitizenEndorsement()
-                      )) || isAdmin();
+                      )) ||
+                      isOfficerFieldWorkUpdate() ||
+                      isAdmin();
 
       // Deletion is strictly restricted to complaints in Pending status owned by the reporter
       allow delete: if isAuthenticated() &&
@@ -368,6 +412,7 @@ service cloud.firestore {
             'Complaint merged',
             'Duplicate complaint consolidated',
             'Citizen appeal',
+            'Submitted for verification',
             'Resolution submitted for verification',
             'Resolution accepted',
             'Resolution disputed',
@@ -417,7 +462,14 @@ service cloud.firestore {
               exists(issuePath) &&
               get(issuePath).data.status == 'Pending Verification')
           );
-          return isAdmin() || citizenAllowed;
+          let officerAllowed = isOfficer() &&
+            exists(issuePath) &&
+            isAssignedOfficerToIssue(get(issuePath).data) &&
+            (action == 'Resolution submitted for verification' || action == 'Submitted for verification' || action == 'Status changed') &&
+            data.get('newStatus', null) == 'Pending Verification' &&
+            getAfter(issuePath).data.status == 'Pending Verification' &&
+            get(issuePath).data.status == 'In Progress';
+          return isAdmin() || citizenAllowed || officerAllowed;
         }
 
         allow read: if isAuthenticated();
@@ -438,8 +490,7 @@ service cloud.firestore {
             isAdmin() ||
             (exists(/databases/$(database)/documents/issues/$(issueId)) && (
               parentIssue().get('reportedBy', null) == request.auth.uid ||
-              parentIssue().get('assignedOfficerId', null) == request.auth.uid ||
-              parentIssue().get('assignedWorker', {}).get('officerId', null) == request.auth.uid
+              isAssignedOfficerToIssue(parentIssue())
             ))
           );
         }
@@ -452,10 +503,8 @@ service cloud.firestore {
             'repair_scheduled', 'inspection_dispatched', 'landmark_clarified',
             'issue_worsened', 'worker_spotted', 'access_available'
           ];
-          let isAssignedOfficer = exists(/databases/$(database)/documents/issues/$(issueId)) && (
-            parentIssue().get('assignedOfficerId', null) == request.auth.uid ||
-            parentIssue().get('assignedWorker', {}).get('officerId', null) == request.auth.uid
-          );
+          let isAssignedOfficer = exists(/databases/$(database)/documents/issues/$(issueId)) &&
+            isAssignedOfficerToIssue(parentIssue());
           let isReporter = exists(/databases/$(database)/documents/issues/$(issueId)) && (
             parentIssue().get('reportedBy', null) == request.auth.uid
           );
@@ -544,15 +593,18 @@ service cloud.firestore {
                   (resource.data.get('recipientUid', null) == request.auth.uid ||
                    (resource.data.get('recipientRole', null) == 'admin' && isAdmin()));
 
-      // Citizens can only notify admin desk. Administrators can notify specific citizen recipients.
+      // Citizens can only notify admin desk. Officers can notify citizens on status updates. Administrators can notify specific citizen recipients.
       allow create: if isAuthenticated() &&
                     isValidNotificationCreate() &&
                     (isAdmin() ||
+                    (isOfficer() &&
+                     request.resource.data.recipientRole == 'citizen' &&
+                     request.resource.data.get('priority', 'normal') == 'normal' &&
+                     request.resource.data.type == 'status_update') ||
                     (request.resource.data.recipientRole == 'admin' &&
-                     request.resource.data.get('recipientUid', null) == null)) &&
-                    (isAdmin() ||
-                     (request.resource.data.get('priority', 'normal') == 'normal' &&
-                      request.resource.data.type in ['new_complaint', 'status_update', 'department_assigned']));
+                     request.resource.data.get('recipientUid', null) == null &&
+                     request.resource.data.get('priority', 'normal') == 'normal' &&
+                     request.resource.data.type in ['new_complaint', 'status_update', 'department_assigned']));
 
       // Only direct recipients may mutate the shared notification. Admin-desk
       // broadcasts keep their canonical document immutable after creation.
@@ -680,10 +732,20 @@ service cloud.firestore {
     }
 
     // Field Officers collection (/officers/{officerId})
-    // Only authorized municipal administrators may read and manage officer records.
-    // Protects officer personal information (phone, email) and prevents unauthorized tampering.
+    // Only authorized municipal administrators may list, create, or delete officer records.
+    // An officer may read their own record and decrement their own active workload counter
+    // when submitting a complaint for verification.
     match /officers/{officerId} {
-      allow read, write: if isAdmin();
+      allow get: if isAdmin() || (isOfficer() && request.auth.uid == officerId);
+      allow list, create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isOfficer() &&
+        request.auth.uid == officerId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeComplaints', 'activeCount']) &&
+        request.resource.data.get('activeComplaints', 0) is int &&
+        request.resource.data.get('activeComplaints', 0) >= 0 &&
+        request.resource.data.get('activeComplaints', 0) <= resource.data.get('activeComplaints', 0)
+      );
     }
   }
 }

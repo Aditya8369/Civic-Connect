@@ -1507,4 +1507,98 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
       )
     })
   })
+
+  describe('Field Officer RBAC (Issue #318)', () => {
+    const officer1Uid = 'officer-1'
+    const officer2Uid = 'officer-2'
+    const assignedIssueId = 'issue-assigned-1'
+    const otherOfficerIssueId = 'issue-assigned-2'
+    const unassignedIssueId = 'issue-unassigned-1'
+
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore()
+        const now = Timestamp.fromMillis(Date.now())
+        await setDoc(doc(db, 'users', officer1Uid), {
+          name: 'Officer One',
+          email: 'officer1@civic.test',
+          role: 'officer',
+          createdAt: now,
+        })
+        await setDoc(doc(db, 'officers', officer1Uid), {
+          name: 'Officer One',
+          activeComplaints: 1,
+          activeCount: 1,
+        })
+        await setDoc(doc(db, 'issues', assignedIssueId), makeIssue({
+          status: 'In Progress',
+          assignedOfficerUid: officer1Uid,
+          assignedOfficerId: officer1Uid,
+        }))
+        await setDoc(doc(db, 'issues', otherOfficerIssueId), makeIssue({
+          status: 'In Progress',
+          assignedOfficerUid: officer2Uid,
+          assignedOfficerId: officer2Uid,
+        }))
+        await setDoc(doc(db, 'issues', unassignedIssueId), makeIssue({
+          status: 'Pending',
+        }))
+        await setDoc(doc(db, 'settings', 'general'), {
+          maintenanceMode: false,
+        })
+      })
+    })
+
+    it('allows assigned officer to read their assigned complaint but denies unassigned and other officers complaints', async () => {
+      const officerDb = testEnv.authenticatedContext(officer1Uid, { role: 'officer' }).firestore()
+      await assertSucceeds(getDoc(doc(officerDb, 'issues', assignedIssueId)))
+      await assertFails(getDoc(doc(officerDb, 'issues', otherOfficerIssueId)))
+      await assertFails(getDoc(doc(officerDb, 'issues', unassignedIssueId)))
+    })
+
+    it('denies officer access to admin settings and other officers records', async () => {
+      const officerDb = testEnv.authenticatedContext(officer1Uid, { role: 'officer' }).firestore()
+      await assertFails(getDoc(doc(officerDb, 'settings', 'general')))
+      await assertFails(setDoc(doc(officerDb, 'settings', 'general'), { maintenanceMode: true }))
+      await assertFails(getDoc(doc(officerDb, 'officers', officer2Uid)))
+    })
+
+    it('prevents citizens from escalating their role to officer via registration or profile update', async () => {
+      const newCitizenDb = testEnv.authenticatedContext('new-user-1').firestore()
+      await assertFails(
+        setDoc(doc(newCitizenDb, 'users', 'new-user-1'), {
+          name: 'Escalator',
+          email: 'esc@civic.test',
+          role: 'officer',
+          createdAt: serverTimestamp(),
+        })
+      )
+
+      const aliceDb = testEnv.authenticatedContext('citizen-alice').firestore()
+      await assertFails(
+        updateDoc(doc(aliceDb, 'users', 'citizen-alice'), {
+          role: 'officer',
+        })
+      )
+    })
+
+    it('allows assigned officer to transition In Progress -> Pending Verification with proof', async () => {
+      const officerDb = testEnv.authenticatedContext(officer1Uid, { role: 'officer' }).firestore()
+      await assertSucceeds(
+        updateDoc(doc(officerDb, 'issues', assignedIssueId), {
+          status: 'Pending Verification',
+          resolutionNotes: 'Replaced broken lamp post fuse.',
+          resolutionProof: {
+            downloadUrl: 'https://storage.test/proof.jpg',
+            path: `complaint-resolution-proof/${assignedIssueId}/proof.jpg`,
+          },
+          resolutionPhotos: ['https://storage.test/proof.jpg'],
+          submittedForVerificationBy: officer1Uid,
+          submittedForVerificationAt: serverTimestamp(),
+          workloadReleased: true,
+          updatedAt: serverTimestamp(),
+        })
+      )
+    })
+  })
 })
