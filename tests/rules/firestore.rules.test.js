@@ -1507,4 +1507,64 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
       )
     })
   })
+
+  describe('Sharded Endorsements & Isolated Vote Receipts (Issue #319)', () => {
+    const issueId = 'issue-sharded-1'
+
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore()
+        await setDoc(doc(db, 'issues', issueId), makeIssue())
+      })
+    })
+
+    it('allows user to create/read/delete only their own endorsement receipt and blocks listing', async () => {
+      const aliceDb = testEnv.authenticatedContext('citizen-alice').firestore()
+      const bobDb = testEnv.authenticatedContext('citizen-bob').firestore()
+
+      await assertSucceeds(
+        setDoc(doc(aliceDb, 'issues', issueId, 'endorsements', 'citizen-alice'), {
+          uid: 'citizen-alice',
+          createdAt: serverTimestamp(),
+        })
+      )
+      await assertSucceeds(getDoc(doc(aliceDb, 'issues', issueId, 'endorsements', 'citizen-alice')))
+
+      // Bob cannot read, list, create, or delete Alice's receipt
+      await assertFails(getDoc(doc(bobDb, 'issues', issueId, 'endorsements', 'citizen-alice')))
+      await assertFails(getDocs(collection(bobDb, 'issues', issueId, 'endorsements')))
+      await assertFails(
+        setDoc(doc(bobDb, 'issues', issueId, 'endorsements', 'citizen-alice'), {
+          uid: 'citizen-alice',
+          createdAt: serverTimestamp(),
+        })
+      )
+      await assertFails(deleteDoc(doc(bobDb, 'issues', issueId, 'endorsements', 'citizen-alice')))
+    })
+
+    it('enforces bounded +1/-1 shard updates and blocks arbitrary counter jumps', async () => {
+      const aliceDb = testEnv.authenticatedContext('citizen-alice').firestore()
+      const shardRef = doc(aliceDb, 'issues', issueId, 'endorsementShards', '0')
+
+      await assertSucceeds(
+        setDoc(shardRef, {
+          count: 1,
+          updatedAt: serverTimestamp(),
+        })
+      )
+      await assertSucceeds(
+        updateDoc(shardRef, {
+          count: 2,
+          updatedAt: serverTimestamp(),
+        })
+      )
+      // Arbitrary jump (+10) must be rejected
+      await assertFails(
+        updateDoc(shardRef, {
+          count: 12,
+          updatedAt: serverTimestamp(),
+        })
+      )
+    })
+  })
 })
