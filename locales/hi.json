@@ -957,5 +957,16 @@
   "feedbackSentimentNeutral": "तटस्थ",
   "feedbackSentimentNegative": "नकारात्मक",
   "feedbackScoreLabel": "{score}% CSAT",
-  "reviewCountLabel": "{count} समीक्षाएं"
+  "reviewCountLabel": "{count} समीक्षाएं",
+  "departmentScorecardTitle": "विभाग प्रदर्शन एवं SLA अनुपालन स्कोरकार्ड",
+  "departmentScorecardDescription": "नगर पालिका विभागों में औसत समाधान समय, SLA अनुपालन दर और अतिदेय बकाया शिकायतें।",
+  "avgResolutionTurnaround": "औसत समाधान समय",
+  "slaComplianceRate": "SLA अनुपालन",
+  "overdueBacklogCount": "अतिदेय बकाया",
+  "assignedTicketsLabel": "{count} आवंटित",
+  "slaTargetLabel": "SLA लक्ष्य: {hours} घंटे",
+  "scorecardStatusGood": "संतोषजनक",
+  "scorecardStatusWarning": "जोखिम में",
+  "scorecardStatusCritical": "गंभीर",
+  "scorecardStatusNoData": "कोई डेटा नहीं"
 }
