@@ -42,41 +42,8 @@ service cloud.firestore {
       return value == null || value is map;
     }
 
-    // Reports and their per-citizen limiter must commit atomically. request.time
-    // makes the server-side cooldown authoritative; localStorage is UX only.
-    function reportCooldownElapsed(rateLimitPath) {
-      return !exists(rateLimitPath) ||
-        (
-          get(rateLimitPath).data.get('lastSubmittedAt', null) is timestamp &&
-          get(rateLimitPath).data.lastSubmittedAt + duration.value(60, 's') <= request.time
-        );
-    }
-
-    function hasValidReportRateLimit() {
-      let rateLimitPath = /databases/$(database)/documents/reportRateLimits/$(request.auth.uid);
-      return existsAfter(rateLimitPath) &&
-             getAfter(rateLimitPath).data.keys().hasOnly(['lastSubmittedAt']) &&
-             getAfter(rateLimitPath).data.get('lastSubmittedAt', null) == request.time &&
-             reportCooldownElapsed(rateLimitPath);
-    }
-
-    // Per-citizen report submission limiter (/reportRateLimits/{userId})
-    match /reportRateLimits/{userId} {
-      function isOwner() {
-        return isAuthenticated() && request.auth.uid == userId;
-      }
-
-      allow get: if isOwner();
-      allow list: if false;
-      allow create: if isOwner() &&
-                    request.resource.data.keys().hasOnly(['lastSubmittedAt']) &&
-                    request.resource.data.get('lastSubmittedAt', null) == request.time;
-      allow update: if isOwner() &&
-                    resource.data.get('lastSubmittedAt', null) is timestamp &&
-                    resource.data.lastSubmittedAt + duration.value(60, 's') <= request.time &&
-                    request.resource.data.keys().hasOnly(['lastSubmittedAt']) &&
-                    request.resource.data.get('lastSubmittedAt', null) == request.time;
-      allow delete: if false;
+    function isOptionalBoolean(value) {
+      return value == null || value is bool;
     }
 
     // ---------------------------------------------------------------------
@@ -164,7 +131,8 @@ service cloud.firestore {
           'latitude', 'longitude', 'status', 'department', 'reportedBy',
           'imageUrl', 'photos', 'audioNote', 'endorsedBy', 'endorsementCount',
           'upvotedBy', 'upvotesCount', 'createdAt', 'updatedAt',
-          'wardId', 'ward', 'wardName', 'zoneName'
+          'wardId', 'ward', 'wardName', 'zoneName',
+          'jurisdictionMismatch', 'jurisdictionAuditRemark'
         ];
         // Workflow, assignment, audit and social fields may only be produced by
         // server-side/admin workflows. A reporter starts from a clean Pending doc.
@@ -187,6 +155,8 @@ service cloud.firestore {
                isOptionalString(data.get('ward', null), 50) &&
                isOptionalString(data.get('wardName', null), 100) &&
                isOptionalString(data.get('zoneName', null), 100) &&
+               isOptionalBoolean(data.get('jurisdictionMismatch', null)) &&
+               isOptionalString(data.get('jurisdictionAuditRemark', null), 500) &&
                (data.get('imageUrl', null) == null ||
                  (data.imageUrl is string && data.imageUrl.size() <= 2048)) &&
                (data.get('photos', []) is list && data.get('photos', []).size() <= 5) &&
@@ -225,6 +195,8 @@ service cloud.firestore {
                data.get('ward', null) == previous.get('ward', null) &&
                data.get('wardName', null) == previous.get('wardName', null) &&
                data.get('zoneName', null) == previous.get('zoneName', null) &&
+               data.get('jurisdictionMismatch', null) == previous.get('jurisdictionMismatch', null) &&
+               data.get('jurisdictionAuditRemark', null) == previous.get('jurisdictionAuditRemark', null) &&
                (!changed.hasAny(['title']) || isNonEmptyString(data.title, 200)) &&
                (!changed.hasAny(['description']) || isNonEmptyString(data.description, 2000)) &&
                (!changed.hasAny(['category']) || isNonEmptyString(data.category, 50)) &&
