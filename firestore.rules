@@ -115,11 +115,36 @@ service cloud.firestore {
       }
     }
 
+    // Citizen report rate limits. A complaint create must update this document
+    // in the same atomic transaction; updates are limited to one per 60 seconds.
+    match /reportRateLimits/{userId} {
+      allow get: if isAuthenticated() && request.auth.uid == userId;
+      allow create: if isAuthenticated() &&
+                    request.auth.uid == userId &&
+                    request.resource.data.keys().hasOnly(['lastSubmittedAt']) &&
+                    request.resource.data.lastSubmittedAt == request.time;
+      allow update: if isAuthenticated() &&
+                    request.auth.uid == userId &&
+                    request.resource.data.keys().hasOnly(['lastSubmittedAt']) &&
+                    resource.data.get('lastSubmittedAt', null) is timestamp &&
+                    resource.data.lastSubmittedAt + duration.value(60, 's') <= request.time &&
+                    request.resource.data.lastSubmittedAt == request.time;
+      allow list, delete: if false;
+    }
+
     // ---------------------------------------------------------------------
     // Complaints & Grievances (/issues/{issueId})
     // ---------------------------------------------------------------------
 
     match /issues/{issueId} {
+      function hasValidReportRateLimit() {
+        let rateLimitPath = /databases/$(database)/documents/reportRateLimits/$(request.auth.uid);
+        return existsAfter(rateLimitPath) &&
+               getAfter(rateLimitPath).data.get('lastSubmittedAt', null) == request.time &&
+               (!exists(rateLimitPath) ||
+                 (get(rateLimitPath).data.get('lastSubmittedAt', null) is timestamp &&
+                  get(rateLimitPath).data.lastSubmittedAt + duration.value(60, 's') <= request.time));
+      }
       function isValidComplaintCreate() {
         let data = request.resource.data;
         let allowedFields = [
