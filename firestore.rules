@@ -407,6 +407,77 @@ service cloud.firestore {
                     resource.data.reportedBy == request.auth.uid &&
                     resource.data.status == 'Pending';
 
+      // Per-user endorsement receipts (/issues/{issueId}/endorsements/{uid})
+      // Isolated by uid so citizens cannot enumerate other voters.
+      match /endorsements/{uid} {
+        allow get: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+        allow list: if false;
+        allow create: if isAuthenticated() &&
+                      request.auth.uid == uid &&
+                      !exists(/databases/$(database)/documents/issues/$(issueId)/endorsements/$(uid)) &&
+                      request.resource.data.keys().hasOnly(['uid', 'createdAt']) &&
+                      request.resource.data.uid == uid &&
+                      request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAuthenticated() && request.auth.uid == uid;
+      }
+
+      // Distributed sharded endorsement counters (/issues/{issueId}/endorsementShards/{shardId})
+      match /endorsementShards/{shardId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+                      shardId.matches('^[0-9]+$') &&
+                      request.resource.data.keys().hasOnly(['count', 'updatedAt']) &&
+                      request.resource.data.count is int &&
+                      request.resource.data.count >= 0 &&
+                      request.resource.data.count <= 1 &&
+                      request.resource.data.updatedAt == request.time;
+        allow update: if isAuthenticated() &&
+                      shardId.matches('^[0-9]+$') &&
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count', 'updatedAt']) &&
+                      request.resource.data.count is int &&
+                      request.resource.data.count >= 0 &&
+                      (request.resource.data.count == resource.data.get('count', 0) + 1 ||
+                       request.resource.data.count == resource.data.get('count', 0) - 1) &&
+                      request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      // Per-user upvote receipts (/issues/{issueId}/upvotes/{uid})
+      match /upvotes/{uid} {
+        allow get: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+        allow list: if false;
+        allow create: if isAuthenticated() &&
+                      request.auth.uid == uid &&
+                      !exists(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid)) &&
+                      request.resource.data.keys().hasOnly(['uid', 'createdAt']) &&
+                      request.resource.data.uid == uid &&
+                      request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAuthenticated() && request.auth.uid == uid;
+      }
+
+      // Distributed sharded upvote counters (/issues/{issueId}/upvoteShards/{shardId})
+      match /upvoteShards/{shardId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+                      shardId.matches('^[0-9]+$') &&
+                      request.resource.data.keys().hasOnly(['count', 'updatedAt']) &&
+                      request.resource.data.count is int &&
+                      request.resource.data.count >= 0 &&
+                      request.resource.data.count <= 1 &&
+                      request.resource.data.updatedAt == request.time;
+        allow update: if isAuthenticated() &&
+                      shardId.matches('^[0-9]+$') &&
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count', 'updatedAt']) &&
+                      request.resource.data.count is int &&
+                      request.resource.data.count >= 0 &&
+                      (request.resource.data.count == resource.data.get('count', 0) + 1 ||
+                       request.resource.data.count == resource.data.get('count', 0) - 1) &&
+                      request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
       // Community discussion comments sub-collection
       match /comments/{commentId} {
         allow read: if isAuthenticated();

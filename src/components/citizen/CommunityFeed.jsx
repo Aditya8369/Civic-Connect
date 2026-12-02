@@ -4,8 +4,6 @@ import {
   collection,
   query,
   onSnapshot,
-  doc,
-  runTransaction,
   orderBy,
   limit,
 } from 'firebase/firestore'
@@ -71,6 +69,7 @@ export default function CommunityFeed() {
   const [commentsData, setCommentsData] = useState({})
   const [newComment, setNewComment] = useState({})
   const [submittingComment, setSubmittingComment] = useState({})
+  const [upvoteStates, setUpvoteStates] = useState({})
 
   // Active real-time listeners for complaint comment drawers
   const commentManagerRef = useRef(null)
@@ -117,47 +116,63 @@ export default function CommunityFeed() {
     return () => unsubscribe()
   }, [t])
 
-  // Upvote / Remove Upvote
+  // Hydrate per-user upvote receipts and sharded counts without exposing voter UID arrays
+  useEffect(() => {
+    if (!complaints.length) return undefined
+    let cancelled = false
+    Promise.all(
+      complaints.slice(0, 20).map(async (issue) => {
+        try {
+          const state = await getUpvoteState(issue.id, user?.uid, {
+            fallbackCount:
+              typeof issue.upvotesCount === 'number'
+                ? issue.upvotesCount
+                : (issue.upvotedBy?.length || 0),
+          })
+          return [issue.id, state]
+        } catch {
+          return null
+        }
+      })
+    ).then((entries) => {
+      if (cancelled) return
+      const next = {}
+      for (const entry of entries) {
+        if (entry) next[entry[0]] = entry[1]
+      }
+      if (Object.keys(next).length > 0) {
+        setUpvoteStates((prev) => ({ ...next, ...prev }))
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [complaints, user?.uid])
+
+  // Upvote / Remove Upvote using isolated receipt + distributed sharded counter
   const handleToggleUpvote = async (issueId) => {
     if (!user) {
       toast.error(t('loginToUpvote'))
       return
     }
 
-    const issueRef = doc(db, 'issues', issueId)
+    const issue = complaints.find((c) => c.id === issueId)
+    const currentState = upvoteStates[issueId]
+    const baseCount =
+      currentState?.upvotesCount ??
+      (typeof issue?.upvotesCount === 'number'
+        ? issue.upvotesCount
+        : (issue?.upvotedBy?.length || 0))
 
     try {
-      await runTransaction(db, async (transaction) => {
-        const sfDoc = await transaction.get(issueRef)
-
-        if (!sfDoc.exists()) {
-          throw new Error('Issue does not exist')
-        }
-
-        const data = sfDoc.data()
-        const upvotedBy = Array.isArray(data.upvotedBy)
-          ? data.upvotedBy
-          : []
-
-        const currentCount =
-          typeof data.upvotesCount === 'number'
-            ? data.upvotesCount
-            : upvotedBy.length
-
-        const hasUpvoted = upvotedBy.includes(user.uid)
-
-        if (hasUpvoted) {
-          transaction.update(issueRef, {
-            upvotedBy: upvotedBy.filter((id) => id !== user.uid),
-            upvotesCount: Math.max(0, currentCount - 1),
-          })
-        } else {
-          transaction.update(issueRef, {
-            upvotedBy: [...upvotedBy, user.uid],
-            upvotesCount: currentCount + 1,
-          })
-        }
-      })
+      const result = await toggleUpvote(issueId, user.uid)
+      setUpvoteStates((prev) => ({
+        ...prev,
+        [issueId]: {
+          upvoted: result.upvoted,
+          upvotesCount: Math.max(0, baseCount + result.delta),
+        },
+      }))
     } catch (err) {
       console.error('Upvote transaction failed:', err)
       toast.error(t('failedUpdateUpvote'))
@@ -375,15 +390,19 @@ export default function CommunityFeed() {
             const upvotedBy = Array.isArray(issue.upvotedBy)
               ? issue.upvotedBy
               : []
+            const stateOverride = upvoteStates[issue.id]
 
-            const hasUpvoted = user
-              ? upvotedBy.includes(user.uid)
-              : false
+            const hasUpvoted = stateOverride
+              ? stateOverride.upvoted
+              : user
+                ? upvotedBy.includes(user.uid)
+                : false
 
             const upvotesCount =
-              typeof issue.upvotesCount === 'number'
+              stateOverride?.upvotesCount ??
+              (typeof issue.upvotesCount === 'number'
                 ? issue.upvotesCount
-                : upvotedBy.length
+                : upvotedBy.length)
 
             const isCommentsOpen = !!openComments[issue.id]
             const commentsList = commentsData[issue.id] || []

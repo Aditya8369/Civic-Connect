@@ -445,7 +445,7 @@ export function ReportPage() {
       return
     }
 
-    const hasEndorsed = complaint.endorsedBy?.includes(user.uid)
+    const hasEndorsed = Boolean(complaint.userEndorsed || complaint.endorsedBy?.includes(user.uid))
     if (hasEndorsed) {
       toast.info(t('alreadyEndorsed'))
       return
@@ -461,7 +461,8 @@ export function ReportPage() {
         prev.map((c) => c.id === complaint.id
           ? {
               ...c,
-              endorsedBy: result.endorsedBy,
+              userEndorsed: true,
+              ...(result.endorsedBy !== undefined ? { endorsedBy: result.endorsedBy } : {}),
               endorsementCount: result.endorsementCount,
             }
           : c)
@@ -1179,7 +1180,7 @@ export function ReportPage() {
                       <div className="space-y-3">
                         {nearbyDuplicates.map((match) => {
                           const isEndorsed = Boolean(
-                            user && match.endorsedBy?.includes(user.uid)
+                            match.userEndorsed || (user && match.endorsedBy?.includes(user.uid))
                           )
                           const isEndorsing = Boolean(endorsingMap[match.id])
                           const endorsementTotal =

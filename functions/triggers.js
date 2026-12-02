@@ -1,7 +1,8 @@
-import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore'
 import * as functionsV1 from 'firebase-functions/v1'
 import { getApps, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
+import { getFirestore } from 'firebase-admin/firestore'
 import { generateSubmissionReceiptTemplate, generateResolutionTemplate } from './templates.js'
 import { sendEmail } from './transporter.js'
 
@@ -302,4 +303,41 @@ export function createV1ComplaintTriggers(customFunctions = functionsV1) {
       .onUpdate(async (change, context) => handleComplaintUpdate(change, context, issueEmailOptions())),
   }
 }
+
+/**
+ * Aggregates distributed counter shards and projects the total count onto the parent issue
+ * without exposing voter UID arrays on /issues/{issueId}.
+ */
+export function aggregateShardCounts(shardDocs = []) {
+  let total = 0
+  for (const snap of shardDocs) {
+    const data = typeof snap?.data === 'function' ? snap.data() : snap
+    const count = Number(data?.count)
+    if (Number.isFinite(count) && count > 0) {
+      total += count
+    }
+  }
+  return total
+}
+
+export async function syncIssueShardCount(issueId, shardSubcollection, targetField, customFirestore = null) {
+  if (!issueId) return null
+  const app = getApps().find(({ name }) => name === '[DEFAULT]') ?? initializeApp()
+  const firestore = customFirestore || getFirestore(app)
+  const shardsSnap = await firestore.collection(`issues/${issueId}/${shardSubcollection}`).get()
+  const total = aggregateShardCounts(shardsSnap.docs || [])
+  await firestore.doc(`issues/${issueId}`).update({ [targetField]: total })
+  return total
+}
+
+export const onEndorsementShardWritten = onDocumentWritten(
+  'issues/{issueId}/endorsementShards/{shardId}',
+  async (event) => syncIssueShardCount(event.params?.issueId, 'endorsementShards', 'endorsementCount')
+)
+
+export const onUpvoteShardWritten = onDocumentWritten(
+  'issues/{issueId}/upvoteShards/{shardId}',
+  async (event) => syncIssueShardCount(event.params?.issueId, 'upvoteShards', 'upvotesCount')
+)
+
 
