@@ -15,7 +15,7 @@ const runtime = vi.hoisted(() => ({
   evidenceCleanupError: null,
   cleanupCalls: [],
 }))
-vi.mock('react', () => ({ useCallback: callback => callback, useEffect() {}, useRef: current => ({ current }) }))
+vi.mock('react', () => ({ useCallback: callback => callback, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, vi.fn()] }))
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: runtime.auth.currentUser }) }))
 vi.mock('@/firebase/services', () => ({ db: {}, auth: runtime.auth }))
 vi.mock('@/firebase/storage', () => ({
@@ -50,6 +50,7 @@ vi.mock('@/firebase/storage', () => ({
 }))
 vi.mock('@/utils/offlineQueue', () => ({
   getPendingComplaints: async uid => structuredClone([...runtime.pending.values()].filter(item => item.userId === uid)),
+  getOfflineComplaintCount: async uid => [...runtime.pending.values()].filter(item => item.userId === uid).length,
   removeOfflineComplaint: async id => {
     if (runtime.cleanupError) throw runtime.cleanupError
     runtime.pending.delete(id)
