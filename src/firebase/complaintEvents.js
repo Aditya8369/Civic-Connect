@@ -1,6 +1,8 @@
 import { collection, addDoc, doc, serverTimestamp } from 'firebase/firestore'
 import { db } from './services'
 
+export const GENESIS_AUDIT_HASH = '0'.repeat(64)
+
 export function sortEvents(list) {
   if (!Array.isArray(list)) return []
   const getMillis = (val) => {
@@ -42,6 +44,51 @@ export function formatEventDate(ts) {
   })
 }
 
+/**
+ * Produces a deterministic canonical string for SHA-256 audit event hashing.
+ */
+export function canonicalAuditPayload({
+  sequence,
+  prevHash,
+  actorUid = null,
+  action = '',
+  previousStatus = null,
+  newStatus = null,
+  remarks = '',
+}) {
+  return JSON.stringify({
+    sequence: Number(sequence),
+    prevHash: String(prevHash || GENESIS_AUDIT_HASH),
+    actorUid: actorUid ?? null,
+    action: String(action || ''),
+    previousStatus: previousStatus ?? null,
+    newStatus: newStatus ?? null,
+    remarks: String(remarks || ''),
+  })
+}
+
+/**
+ * Computes lowercase hex SHA-256 digest using Web Crypto API (browser/Node 18+),
+ * with a fallback to Node's built-in `crypto` module.
+ */
+export async function computeSha256Hex(input) {
+  const text = String(input ?? '')
+  if (globalThis.crypto?.subtle) {
+    const encoded = new TextEncoder().encode(text)
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded)
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+  }
+
+  const nodeCrypto = await import('node:crypto')
+  return nodeCrypto.createHash('sha256').update(text, 'utf8').digest('hex')
+}
+
+export async function computeAuditEventHash(eventFields) {
+  return computeSha256Hex(canonicalAuditPayload(eventFields))
+}
+
 export function buildComplaintEvent({
   timestamp = null,
   actorUid = null,
@@ -49,14 +96,194 @@ export function buildComplaintEvent({
   previousStatus = null,
   newStatus = null,
   remarks = '',
+  sequence = undefined,
+  prevHash = undefined,
+  eventHash = undefined,
 }) {
-  return {
+  const base = {
     timestamp: timestamp || serverTimestamp(),
     actorUid: actorUid ?? null,
     action,
     previousStatus: previousStatus ?? null,
     newStatus: newStatus ?? null,
     remarks: remarks || '',
+  }
+
+  if (sequence !== undefined && prevHash !== undefined && eventHash !== undefined) {
+    base.sequence = sequence
+    base.prevHash = prevHash
+    base.eventHash = eventHash
+  }
+
+  return base
+}
+
+/**
+ * Builds a tamper-evident hash-chained audit event document.
+ */
+export async function buildChainedComplaintEvent({
+  sequence,
+  prevHash = GENESIS_AUDIT_HASH,
+  timestamp = null,
+  actorUid = null,
+  action,
+  previousStatus = null,
+  newStatus = null,
+  remarks = '',
+}) {
+  const eventHash = await computeAuditEventHash({
+    sequence,
+    prevHash,
+    actorUid,
+    action,
+    previousStatus,
+    newStatus,
+    remarks,
+  })
+
+  return buildComplaintEvent({
+    timestamp,
+    actorUid,
+    action,
+    previousStatus,
+    newStatus,
+    remarks,
+    sequence,
+    prevHash,
+    eventHash,
+  })
+}
+
+/**
+ * Computes the next chained event and stages it in a Firestore transaction,
+ * returning the new `auditEventCount` and `auditChainHeadHash` for the parent issue.
+ */
+export async function stageChainedComplaintEvent(
+  transaction,
+  firestoreDb,
+  issueId,
+  complaintData = {},
+  eventFields = {},
+  extraFields = {}
+) {
+  const currentCount =
+    typeof complaintData?.auditEventCount === 'number' && Number.isInteger(complaintData.auditEventCount)
+      ? complaintData.auditEventCount
+      : 0
+  const prevHash =
+    typeof complaintData?.auditChainHeadHash === 'string' &&
+    /^[0-9a-f]{64}$/.test(complaintData.auditChainHeadHash)
+      ? complaintData.auditChainHeadHash
+      : GENESIS_AUDIT_HASH
+
+  const sequence = currentCount + 1
+  const eventData = await buildChainedComplaintEvent({
+    ...eventFields,
+    sequence,
+    prevHash,
+  })
+  const fullEventData = { ...eventData, ...extraFields }
+
+  const eventRef = doc(collection(firestoreDb, `issues/${issueId}/events`))
+  transaction.set(eventRef, fullEventData)
+
+  return {
+    eventRef,
+    eventData: fullEventData,
+    auditEventCount: sequence,
+    auditChainHeadHash: eventData.eventHash,
+  }
+}
+
+/**
+ * Verifies cryptographic hash-chain integrity across an issue's audit events.
+ * Gracefully handles legacy unchained events while detecting any modified field,
+ * reordered sequence, deleted middle event, or head-hash mismatch.
+ */
+export async function verifyAuditChain(events = [], expectedHeadHash = null) {
+  if (!Array.isArray(events) || events.length === 0) {
+    return {
+      valid: true,
+      status: 'empty',
+      verifiedCount: 0,
+      legacyCount: 0,
+      headHash: expectedHeadHash || GENESIS_AUDIT_HASH,
+      errors: [],
+    }
+  }
+
+  const legacyEvents = events.filter(
+    (e) => typeof e?.sequence !== 'number' || typeof e?.eventHash !== 'string'
+  )
+  const chainedEvents = events.filter(
+    (e) => typeof e?.sequence === 'number' && typeof e?.eventHash === 'string'
+  )
+
+  if (chainedEvents.length === 0) {
+    return {
+      valid: true,
+      status: 'legacy',
+      verifiedCount: 0,
+      legacyCount: legacyEvents.length,
+      headHash: expectedHeadHash || null,
+      errors: [],
+    }
+  }
+
+  const errors = []
+  let expectedSeq = 1
+  let expectedPrevHash = GENESIS_AUDIT_HASH
+  let lastHash = GENESIS_AUDIT_HASH
+
+  for (let i = 0; i < chainedEvents.length; i++) {
+    const evt = chainedEvents[i]
+
+    if (evt.sequence !== expectedSeq) {
+      errors.push(
+        `Sequence mismatch at index ${i}: expected ${expectedSeq}, found ${evt.sequence}`
+      )
+    }
+
+    if (evt.prevHash !== expectedPrevHash) {
+      errors.push(
+        `Previous hash link broken at sequence ${evt.sequence}`
+      )
+    }
+
+    const recomputedHash = await computeAuditEventHash({
+      sequence: evt.sequence,
+      prevHash: evt.prevHash,
+      actorUid: evt.actorUid ?? null,
+      action: evt.action ?? '',
+      previousStatus: evt.previousStatus ?? null,
+      newStatus: evt.newStatus ?? null,
+      remarks: evt.remarks ?? '',
+    })
+
+    if (evt.eventHash !== recomputedHash) {
+      errors.push(
+        `Payload hash mismatch at sequence ${evt.sequence}: event may have been tampered with`
+      )
+    }
+
+    expectedSeq = evt.sequence + 1
+    expectedPrevHash = evt.eventHash
+    lastHash = evt.eventHash
+  }
+
+  if (expectedHeadHash && lastHash !== expectedHeadHash) {
+    errors.push(
+      `Chain head hash mismatch: expected ${expectedHeadHash}, computed ${lastHash}`
+    )
+  }
+
+  return {
+    valid: errors.length === 0,
+    status: errors.length === 0 ? 'verified' : 'tampered',
+    verifiedCount: chainedEvents.length,
+    legacyCount: legacyEvents.length,
+    headHash: lastHash,
+    errors,
   }
 }
 
@@ -71,4 +298,3 @@ export function addComplaintEventToBatch(batch, issueId, eventFields, customDb =
   batch.set(eventRef, eventData)
   return eventRef
 }
-

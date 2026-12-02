@@ -520,14 +520,25 @@ service cloud.firestore {
             'SLA paused',
             'SLA resumed'
           ];
-          return data.keys().hasOnly(['timestamp', 'actorUid', 'action', 'previousStatus', 'newStatus', 'remarks']) &&
+          return data.keys().hasOnly([
+                   'timestamp', 'actorUid', 'action', 'previousStatus', 'newStatus', 'remarks',
+                   'sequence', 'prevHash', 'eventHash'
+                 ]) &&
                  data.keys().hasAll(['timestamp', 'action', 'actorUid']) &&
                  data.actorUid == request.auth.uid &&
                  data.action in allowedActions &&
                  data.timestamp == request.time &&
                  (data.get('remarks', '') is string && data.get('remarks', '').size() <= 1000) &&
                  isOptionalString(data.get('previousStatus', null), 50) &&
-                 isOptionalString(data.get('newStatus', null), 50);
+                 isOptionalString(data.get('newStatus', null), 50) &&
+                 (!data.keys().hasAny(['sequence']) ||
+                   (data.sequence is int && data.sequence >= 1 &&
+                    (!exists(/databases/$(database)/documents/issues/$(issueId)) ||
+                     data.sequence == get(/databases/$(database)/documents/issues/$(issueId)).data.get('auditEventCount', 0) + 1))) &&
+                 (!data.keys().hasAny(['prevHash']) ||
+                   (data.prevHash is string && data.prevHash.matches('^[0-9a-f]{64}$'))) &&
+                 (!data.keys().hasAny(['eventHash']) ||
+                   (data.eventHash is string && data.eventHash.matches('^[0-9a-f]{64}$')));
         }
 
         function isComplaintAuthor() {

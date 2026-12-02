@@ -1,7 +1,7 @@
 import { doc, collection, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore'
 import { db } from './services'
 import { addNotificationToBatch } from './notifications'
-import { buildComplaintEvent } from './complaintEvents'
+import { buildComplaintEvent, stageChainedComplaintEvent } from './complaintEvents'
 import { evaluateCandidateOfficer, DEFAULT_MAX_CAPACITY } from './officerDispatch'
 import {
   DEFAULT_SLA_POLICY,
@@ -67,7 +67,26 @@ export function commitComplaintTransition(
 
     // 2. Transaction writes
     const notification = notificationFor(complaint)
-    transaction.update(ref, changes)
+    const eventData = eventFor
+      ? (typeof eventFor === 'function' ? eventFor(complaint) : eventFor)
+      : null
+
+    let chainUpdates = {}
+    if (eventData) {
+      const chained = await stageChainedComplaintEvent(
+        transaction,
+        db,
+        id,
+        complaint,
+        eventData
+      )
+      chainUpdates = {
+        auditEventCount: chained.auditEventCount,
+        auditChainHeadHash: chained.auditChainHeadHash,
+      }
+    }
+
+    transaction.update(ref, { ...changes, ...chainUpdates })
 
     // Update officer workload atomically if applicable
     if (officerRef && officerData) {
@@ -88,13 +107,6 @@ export function commitComplaintTransition(
     }
 
     if (notification) addNotificationToBatch(transaction, notification)
-    if (eventFor) {
-      const eventData = typeof eventFor === 'function' ? eventFor(complaint) : eventFor
-      if (eventData) {
-        const eventRef = doc(collection(db, `issues/${id}/events`))
-        transaction.set(eventRef, buildComplaintEvent(eventData))
-      }
-    }
   })
 }
 
@@ -210,6 +222,31 @@ export async function dispatchComplaintToOfficer(
       dispatchedBy: adminUser.uid,
     }
 
+    const remarks =
+      options.remarks ||
+      `Dispatched to officer ${officer.name || officerId} (Score: ${candidateEvaluation.score}/100)`
+
+    const chained = await stageChainedComplaintEvent(
+      transaction,
+      firestoreDb,
+      complaintId,
+      complaint,
+      {
+        actorUid: adminUser.uid,
+        action: 'Field worker designated', // Established schema compatible with firestore.rules
+        previousStatus: complaint.status,
+        newStatus: 'In Progress',
+        remarks,
+      },
+      {
+        eventType: 'OFFICER_DISPATCHED',
+        officerId,
+        officerName: officer.name || 'Field Officer',
+        dispatchScore: candidateEvaluation.score,
+        dispatchBreakdown: candidateEvaluation.breakdown,
+      }
+    )
+
     const complaintUpdates = {
       assignedWorker: updatedWorker,
       assignedOfficerId: officerId,
@@ -219,6 +256,8 @@ export async function dispatchComplaintToOfficer(
       updatedAt: dispatchTimestamp,
       dispatchScore: candidateEvaluation.score,
       dispatchBreakdown: candidateEvaluation.breakdown,
+      auditEventCount: chained.auditEventCount,
+      auditChainHeadHash: chained.auditChainHeadHash,
     }
 
     transaction.update(complaintRef, complaintUpdates)
@@ -242,28 +281,14 @@ export async function dispatchComplaintToOfficer(
       })
     }
 
-    // Append audit event
-    const eventRef = doc(collection(firestoreDb, `issues/${complaintId}/events`))
-    const remarks =
-      options.remarks ||
-      `Dispatched to officer ${officer.name || officerId} (Score: ${candidateEvaluation.score}/100)`
-
-    const auditEventData = buildComplaintEvent({
-      actorUid: adminUser.uid,
-      action: 'Field worker designated', // Established schema compatible with firestore.rules
-      previousStatus: complaint.status,
-      newStatus: 'In Progress',
-      remarks,
-    })
-
-    // Add extended dispatch metadata
-    auditEventData.eventType = 'OFFICER_DISPATCHED'
-    auditEventData.officerId = officerId
-    auditEventData.officerName = officer.name || 'Field Officer'
-    auditEventData.dispatchScore = candidateEvaluation.score
-    auditEventData.dispatchBreakdown = candidateEvaluation.breakdown
-
-    transaction.set(eventRef, auditEventData)
+    const auditEventData = {
+      ...chained.eventData,
+      eventType: 'OFFICER_DISPATCHED',
+      officerId,
+      officerName: officer.name || 'Field Officer',
+      dispatchScore: candidateEvaluation.score,
+      dispatchBreakdown: candidateEvaluation.breakdown,
+    }
 
     // Add citizen notification if reporter exists
     if (complaint.reportedBy) {
@@ -392,6 +417,20 @@ export async function submitResolutionForVerification(
       uploadedAt: now,
     }
 
+    const chained = await stageChainedComplaintEvent(
+      transaction,
+      firestoreDb,
+      complaintId,
+      complaint,
+      {
+        actorUid: adminUser.uid,
+        action: 'Submitted for verification',
+        previousStatus: complaint.status,
+        newStatus: 'Pending Verification',
+        remarks: notes,
+      }
+    )
+
     transaction.update(complaintRef, {
       status: 'Pending Verification',
       resolutionNotes: notes,
@@ -513,20 +552,25 @@ export async function acceptComplaintResolution(
       }
     }
 
-    transaction.update(complaintRef, updates)
-    decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
-
-    const eventRef = doc(collection(firestoreDb, `issues/${complaintId}/events`))
-    transaction.set(
-      eventRef,
-      buildComplaintEvent({
+    const chained = await stageChainedComplaintEvent(
+      transaction,
+      firestoreDb,
+      complaintId,
+      complaint,
+      {
         actorUid: citizenUser.uid,
         action: 'Resolution accepted by citizen',
         previousStatus: 'Pending Verification',
         newStatus: 'Resolved',
         remarks: comment || 'Citizen verified and accepted resolution.',
-      })
+      }
     )
+
+    updates.auditEventCount = chained.auditEventCount
+    updates.auditChainHeadHash = chained.auditChainHeadHash
+
+    transaction.update(complaintRef, updates)
+    decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
 
     return {
       success: true,
@@ -588,23 +632,27 @@ export async function disputeComplaintResolution(
       disputedAt: now,
     }
 
-    transaction.update(complaintRef, {
-      status: 'Disputed',
-      dispute: disputeRecord,
-      updatedAt: now,
-    })
-
-    const eventRef = doc(collection(firestoreDb, `issues/${complaintId}/events`))
-    transaction.set(
-      eventRef,
-      buildComplaintEvent({
+    const chained = await stageChainedComplaintEvent(
+      transaction,
+      firestoreDb,
+      complaintId,
+      complaint,
+      {
         actorUid: citizenUser.uid,
         action: 'Resolution disputed by citizen',
         previousStatus: 'Pending Verification',
         newStatus: 'Disputed',
         remarks: `${reason}: ${trimmedExplanation}`,
-      })
+      }
     )
+
+    transaction.update(complaintRef, {
+      status: 'Disputed',
+      dispute: disputeRecord,
+      auditEventCount: chained.auditEventCount,
+      auditChainHeadHash: chained.auditChainHeadHash,
+      updatedAt: now,
+    })
 
     return {
       success: true,
@@ -699,8 +747,16 @@ export async function reviewComplaintDispute(
         previousStatus: 'Disputed',
         newStatus: nextStatus,
         remarks: trimmedRemarks,
-      })
+      }
     )
+
+    updates.auditEventCount = chained.auditEventCount
+    updates.auditChainHeadHash = chained.auditChainHeadHash
+
+    transaction.update(complaintRef, updates)
+    if (nextStatus === 'Resolved') {
+      decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
+    }
 
     if (complaint.reportedBy) {
       addNotificationToBatch(transaction, {
@@ -762,27 +818,31 @@ export async function autoVerifyExpiredComplaint(
     }
 
     const now = serverTimestamp()
-    transaction.update(complaintRef, {
-      status: 'Resolved',
-      autoVerified: true,
-      autoVerifiedAt: now,
-      resolvedAt: now,
-      updatedAt: now,
-    })
-
-    decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
-
-    const eventRef = doc(collection(firestoreDb, `issues/${complaintId}/events`))
-    transaction.set(
-      eventRef,
-      buildComplaintEvent({
+    const chained = await stageChainedComplaintEvent(
+      transaction,
+      firestoreDb,
+      complaintId,
+      complaint,
+      {
         actorUid: 'system',
         action: 'Auto-verified after 5-day window',
         previousStatus: 'Pending Verification',
         newStatus: 'Resolved',
         remarks: 'Automatically marked Resolved after 5-day citizen verification period expired.',
-      })
+      }
     )
+
+    transaction.update(complaintRef, {
+      status: 'Resolved',
+      autoVerified: true,
+      autoVerifiedAt: now,
+      resolvedAt: now,
+      auditEventCount: chained.auditEventCount,
+      auditChainHeadHash: chained.auditChainHeadHash,
+      updatedAt: now,
+    })
+
+    decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
 
     return {
       autoVerified: true,
