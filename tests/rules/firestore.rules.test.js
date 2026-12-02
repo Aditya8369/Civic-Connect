@@ -91,7 +91,7 @@ function daysAgo(days) {
 function feedbackPayload(overrides = {}) {
   return {
     rating: 5,
-    tags: ['Quick response', 'Clean finish'],
+    tags: ['Prompt', 'Clean Work', 'Delayed', 'Incomplete'],
     comment: 'Repaired quickly and thoroughly.',
     attachment: null,
     submittedAt: serverTimestamp(),
@@ -759,6 +759,18 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
       await assertFails(
         updateDoc(doc(bob(), 'issues', 'issue-resolved-alice'), {
           feedback: feedbackPayload(),
+          updatedAt: serverTimestamp(),
+        })
+      )
+      await assertFails(
+        updateDoc(doc(alice(), 'issues', 'issue-resolved-alice'), {
+          feedback: feedbackPayload({ tags: ['Quick response'] }),
+          updatedAt: serverTimestamp(),
+        })
+      )
+      await assertFails(
+        updateDoc(doc(alice(), 'issues', 'issue-resolved-alice'), {
+          feedback: feedbackPayload({ rating: 4 }),
           updatedAt: serverTimestamp(),
         })
       )
