@@ -2,13 +2,14 @@ import {
   collection, doc, documentId, getDocFromServer, getDocsFromServer, limit, orderBy, query,
   runTransaction, serverTimestamp, startAt, where,
 } from 'firebase/firestore'
-import { auth, db } from './services'
+import { auth, db, ensureAppCheckToken } from './services'
+import { assertReportCooldownElapsed, writeReportRateLimit } from './reportRateLimit'
 import { allocateComplaintId } from './complaintId'
 import { addComplaintEventToBatch } from './complaintEvents'
 import { addNotificationToBatch } from './notifications'
 import { uploadComplaintPhoto, uploadComplaintAudio, deleteComplaintEvidence } from './storage'
-import { findWardForCoordinates } from '@/utils/geo'
 import { getWardById } from '@/utils/wardBoundaries'
+import { resolveJurisdictionRouting } from './wardRouting'
 
 export function normalizePhotoFile(complaint) {
   const photo = complaint?.photoFile || complaint?.photoBlob
@@ -90,6 +91,8 @@ export function syncOfflineComplaint(complaint, session, options = {}) {
     let audioUpload = null
 
     try {
+      await ensureAppCheckToken()
+
       const photoFile = normalizePhotoFile(complaint)
       if (photoFile) {
         photoUpload = await uploadPhoto(photoFile, localId)
@@ -155,22 +158,27 @@ export function syncOfflineComplaint(complaint, session, options = {}) {
           return
         }
 
+        const rateLimitRef = doc(db, 'reportRateLimits', userId)
+        const rateLimit = await transaction.get(rateLimitRef)
+        assertReportCooldownElapsed(
+          rateLimit.exists() ? rateLimit.data()?.lastSubmittedAt : null
+        )
+
         const complaintId = await allocateComplaintId(transaction)
         assertCurrentSession()
+        writeReportRateLimit(transaction, rateLimitRef)
 
-        // Validate and resolve jurisdiction metadata
-        let resolvedWardId = null
-        let resolvedWardName = null
-        let resolvedZoneName = null
+        // Authoritatively validate and resolve jurisdiction routing
+        const jurisdiction = resolveJurisdictionRouting({
+          latitude: complaint.latitude,
+          longitude: complaint.longitude,
+          selectedZone: complaint.zoneName || complaint.selectedZone || null,
+          category: complaint.category,
+        })
 
-        if (complaint.latitude != null && complaint.longitude != null) {
-          const ward = findWardForCoordinates({ lat: complaint.latitude, lng: complaint.longitude })
-          if (ward) {
-            resolvedWardId = ward.wardId
-            resolvedWardName = ward.wardName
-            resolvedZoneName = ward.zoneName
-          }
-        }
+        let resolvedWardId = jurisdiction.wardId
+        let resolvedWardName = jurisdiction.wardName
+        let resolvedZoneName = jurisdiction.zoneName
 
         // If coordinates did not match a ward but a client-supplied wardId was provided, validate against known wards
         if (!resolvedWardId && complaint.wardId) {
@@ -192,6 +200,17 @@ export function syncOfflineComplaint(complaint, session, options = {}) {
           longitude: complaint.longitude ?? null,
           status: 'Pending',
           department: '',
+          severity: complaint.severity || 'Medium',
+          priority: complaint.priority || complaint.severity || 'Medium',
+          aiTriage: complaint.aiTriage ? {
+            category: complaint.aiTriage.category,
+            department: complaint.aiTriage.department,
+            confidence: complaint.aiTriage.confidence,
+            severity: complaint.aiTriage.severity,
+            source: complaint.aiTriage.source,
+            suggestedTitle: complaint.aiTriage.suggestedTitle,
+            suggestedDescription: complaint.aiTriage.suggestedDescription,
+          } : null,
           reportedBy: userId,
           imageUrl,
           photos,
@@ -207,6 +226,11 @@ export function syncOfflineComplaint(complaint, session, options = {}) {
           issueData.ward = resolvedWardId
           issueData.wardName = resolvedWardName
           issueData.zoneName = resolvedZoneName
+        }
+
+        issueData.jurisdictionMismatch = jurisdiction.jurisdictionMismatch
+        if (jurisdiction.auditRemark) {
+          issueData.jurisdictionAuditRemark = jurisdiction.auditRemark
         }
 
         transaction.set(issueRef, issueData)

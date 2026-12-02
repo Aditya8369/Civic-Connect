@@ -3,6 +3,7 @@ import { Routes, Route } from 'react-router-dom'
 import { ProtectedRoute } from '@/components/common/ProtectedRoute'
 import { CitizenLayout } from '@/layouts/CitizenLayout'
 import { AdminLayout } from '@/layouts/AdminLayout'
+import { OfficerLayout } from '@/layouts/OfficerLayout'
 import { PageSkeleton } from '@/components/common/PageSkeleton'
 
 const HomePage = lazy(() => import('@/pages/HomePage').then((m) => ({ default: m.HomePage })))
@@ -26,6 +27,7 @@ const AdminComplaintDetailsPage = lazy(() => import('@/pages/admin/AdminComplain
 const AdminNotificationsPage = lazy(() => import('@/pages/admin/AdminNotificationsPage').then((m) => ({ default: m.AdminNotificationsPage })))
 const AdminBroadcastPage = lazy(() => import('@/pages/admin/AdminBroadcastPage').then((m) => ({ default: m.AdminBroadcastPage })))
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })))
+const OfficerDashboardPage = lazy(() => import('@/pages/officer/OfficerDashboardPage').then((m) => ({ default: m.OfficerDashboardPage })))
 
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
 
@@ -72,6 +74,16 @@ export function AppRoutes() {
           <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
           <Route path="/admin/broadcasts" element={<AdminBroadcastPage />} />
           <Route path="/admin/settings" element={<AdminSettingsPage />} />
+        </Route>
+
+        <Route
+          element={
+            <ProtectedRoute requiredRole="officer">
+              <OfficerLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/officer" element={<OfficerDashboardPage />} />
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />

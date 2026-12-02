@@ -122,10 +122,22 @@ export function AuthPage() {
           return
         }
 
-        navigate(role === 'admin' ? '/admin/dashboard' : '/dashboard')
+        if (role === 'officer' && user.role !== 'officer') {
+          toast.error('This account does not have field officer access')
+          setSubmitting(false)
+          return
+        }
+
+        const targetRoute =
+          user.role === 'admin'
+            ? '/admin/dashboard'
+            : user.role === 'officer'
+              ? '/officer'
+              : '/dashboard'
+        navigate(targetRoute)
       } else {
         await register({ name, email, password, role })
-        navigate(role === 'admin' ? '/admin/dashboard' : '/dashboard')
+        navigate('/dashboard')
       }
     } catch (err) {
       if (err.code === 'auth/session-changed') return
@@ -235,6 +247,23 @@ export function AuthPage() {
               <button
                 type="button"
                 onClick={() => {
+                  setRole('officer')
+                  setMode('signin')
+                  setEmail('')
+                  setPassword('')
+                }}
+                className={`flex-1 py-2 text-sm font-medium rounded-md transition-all ${
+                  role === 'officer'
+                    ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                }`}
+              >
+                Officer
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   setRole('admin')
                   setMode('signin')
                   setEmail('')
@@ -263,7 +292,7 @@ export function AuthPage() {
                 {t('authSignIn')}
               </button>
 
-              {role !== 'admin' && (
+              {role === 'citizen' && (
                 <button
                   type="button"
                   onClick={() => setMode('signup')}
