@@ -35,12 +35,17 @@ const adminLinks = [
   { to: '/admin/settings', label: 'settings', icon: Settings },
 ]
 
+const officerLinks = [
+  { to: '/officer', label: 'dashboard', icon: ClipboardList },
+]
+
 export function Sidebar({ className }) {
   const { user, logout } = useAuth()
   const { t } = useLanguage()
   const navigate = useNavigate()
   const isAdmin = user?.role === 'admin'
-  const links = isAdmin ? adminLinks : citizenLinks
+  const isOfficer = user?.role === 'officer'
+  const links = isAdmin ? adminLinks : isOfficer ? officerLinks : citizenLinks
 
   const handleLogout = async () => {
     await logout()

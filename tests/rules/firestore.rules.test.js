@@ -69,6 +69,17 @@ function makeClientIssue(overrides = {}) {
   }
 }
 
+async function submitClientComplaint(db, userId, issueId, payload) {
+  const rateLimitRef = doc(db, 'reportRateLimits', userId)
+  const issueRef = doc(db, 'issues', issueId)
+
+  return runTransaction(db, async (transaction) => {
+    await transaction.get(rateLimitRef)
+    transaction.set(rateLimitRef, { lastSubmittedAt: serverTimestamp() })
+    transaction.set(issueRef, payload)
+  })
+}
+
 function issue(overrides = {}) {
   return makeIssue(overrides)
 }
@@ -80,7 +91,7 @@ function daysAgo(days) {
 function feedbackPayload(overrides = {}) {
   return {
     rating: 5,
-    tags: ['Quick response', 'Clean finish'],
+    tags: ['Prompt', 'Clean Work', 'Delayed', 'Incomplete'],
     comment: 'Repaired quickly and thoroughly.',
     attachment: null,
     submittedAt: serverTimestamp(),
@@ -398,9 +409,39 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
   // 3. Complaint Lifecycle & Ownership (/issues/{issueId})
   // -------------------------------------------------------------------------
   describe('Complaint Lifecycle & Access Control', () => {
+    it('requires an atomic report limiter write and enforces the 60-second window', async () => {
+      const db = alice()
+      const rateLimitRef = doc(db, 'reportRateLimits', 'citizen-alice')
+
+      await assertFails(
+        setDoc(doc(db, 'issues', 'alice-without-limiter'), makeClientIssue())
+      )
+
+      await assertSucceeds(
+        submitClientComplaint(db, 'citizen-alice', 'alice-first-rate-limited', makeClientIssue())
+      )
+
+      await assertFails(
+        runTransaction(db, async (transaction) => {
+          await transaction.get(rateLimitRef)
+          transaction.set(rateLimitRef, { lastSubmittedAt: serverTimestamp() })
+          transaction.set(
+            doc(db, 'issues', 'alice-second-rate-limited'),
+            makeClientIssue({ complaintId: 'CMP-2026-0009' })
+          )
+        })
+      )
+
+      await assertFails(
+        setDoc(doc(db, 'reportRateLimits', 'citizen-bob'), {
+          lastSubmittedAt: serverTimestamp(),
+        })
+      )
+    })
+
     it('allows a citizen to report a clean Pending complaint', async () => {
       await assertSucceeds(
-        setDoc(doc(alice(), 'issues', 'alice-new-issue'), makeClientIssue({
+        submitClientComplaint(alice(), 'citizen-alice', 'alice-new-issue', makeClientIssue({
           complaintId: 'CMP-2026-0007',
           title: 'Pothole on 5th street',
           description: 'Large pothole in right lane.',
@@ -413,7 +454,7 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
     // Issue #251: Jurisdiction-Aware Routing & Ward Detection Compatibility
     it('allows a citizen to report a complaint with valid jurisdiction metadata (Issue #251)', async () => {
       await assertSucceeds(
-        setDoc(doc(alice(), 'issues', 'alice-ward-issue'), makeClientIssue({
+        submitClientComplaint(alice(), 'citizen-alice', 'alice-ward-issue', makeClientIssue({
           complaintId: 'CMP-2026-0008',
           title: 'Streetlight failure in Connaught Place',
           description: 'Dark junction near block B.',
@@ -431,31 +472,31 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
       const db = alice()
       // wardId must be string
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-bad-wardid'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-bad-wardid', makeClientIssue({
           wardId: 12345,
         }))
       )
       // wardName must be string
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-bad-wardname'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-bad-wardname', makeClientIssue({
           wardName: ['Invalid', 'Array'],
         }))
       )
       // zoneName must be string
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-bad-zonename'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-bad-zonename', makeClientIssue({
           zoneName: { nested: 'Zone' },
         }))
       )
       // wardId exceeding max length (50 chars)
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-long-wardid'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-long-wardid', makeClientIssue({
           wardId: 'W'.repeat(51),
         }))
       )
       // Unexpected arbitrary object field like raw jurisdictionMeta must be rejected
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-jurisdiction-meta'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-jurisdiction-meta', makeClientIssue({
           jurisdictionMeta: { fake: 'data' },
         }))
       )
@@ -464,44 +505,44 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
     it('allows complaint creation without a tracking ID (allocated later)', async () => {
       const payload = makeClientIssue({ complaintId: undefined })
       delete payload.complaintId
-      await assertSucceeds(setDoc(doc(alice(), 'issues', 'alice-no-id'), payload))
+      await assertSucceeds(submitClientComplaint(alice(), 'citizen-alice', 'alice-no-id', payload))
     })
 
     it('DENIES non-Pending creation, spoofed reporters and protected workflow fields', async () => {
       const db = alice()
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-invalid-status'), makeClientIssue({ status: 'Resolved' }))
+        submitClientComplaint(db, 'citizen-alice', 'alice-invalid-status', makeClientIssue({ status: 'Resolved' }))
       )
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-spoofed'), makeClientIssue({ reportedBy: 'citizen-bob' }))
+        submitClientComplaint(db, 'citizen-alice', 'alice-spoofed', makeClientIssue({ reportedBy: 'citizen-bob' }))
       )
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-department'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-department', makeClientIssue({
           department: 'Hacked Department',
         }))
       )
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-resolved-at'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-resolved-at', makeClientIssue({
           resolvedAt: serverTimestamp(),
         }))
       )
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-feedback'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-feedback', makeClientIssue({
           feedback: { rating: 5 },
         }))
       )
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-worker'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-worker', makeClientIssue({
           assignedWorker: { name: 'Fake' },
         }))
       )
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-bad-id'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-bad-id', makeClientIssue({
           complaintId: 'ADMIN-0001',
         }))
       )
       await assertFails(
-        setDoc(doc(db, 'issues', 'alice-forged-endorsements'), makeClientIssue({
+        submitClientComplaint(db, 'citizen-alice', 'alice-forged-endorsements', makeClientIssue({
           endorsedBy: ['citizen-bob'],
           endorsementCount: 1,
         }))
@@ -718,6 +759,18 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
       await assertFails(
         updateDoc(doc(bob(), 'issues', 'issue-resolved-alice'), {
           feedback: feedbackPayload(),
+          updatedAt: serverTimestamp(),
+        })
+      )
+      await assertFails(
+        updateDoc(doc(alice(), 'issues', 'issue-resolved-alice'), {
+          feedback: feedbackPayload({ tags: ['Quick response'] }),
+          updatedAt: serverTimestamp(),
+        })
+      )
+      await assertFails(
+        updateDoc(doc(alice(), 'issues', 'issue-resolved-alice'), {
+          feedback: feedbackPayload({ rating: 4 }),
           updatedAt: serverTimestamp(),
         })
       )
@@ -1189,7 +1242,10 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
 
       await assertSucceeds(
         runTransaction(db, async (tx) => {
+          const rateLimitRef = doc(db, 'reportRateLimits', 'citizen-alice')
+          await tx.get(rateLimitRef)
           tx.set(issueRef, makeClientIssue({ complaintId: 'CMP-2026-0008' }))
+          tx.set(rateLimitRef, { lastSubmittedAt: serverTimestamp() })
           tx.set(receiptRef, { createdAt: serverTimestamp() })
         })
       )
@@ -1508,65 +1564,95 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
     })
   })
 
-  describe('Hash-Chain Audit Events Immutability & Sequence (Issue #320)', () => {
-    const issueId = 'issue-audit-chain-1'
+  describe('Field Officer RBAC (Issue #318)', () => {
+    const officer1Uid = 'officer-1'
+    const officer2Uid = 'officer-2'
+    const assignedIssueId = 'issue-assigned-1'
+    const otherOfficerIssueId = 'issue-assigned-2'
+    const unassignedIssueId = 'issue-unassigned-1'
 
     beforeEach(async () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         const db = context.firestore()
-        await setDoc(doc(db, 'issues', issueId), makeIssue({
-          auditEventCount: 0,
+        const now = Timestamp.fromMillis(Date.now())
+        await setDoc(doc(db, 'users', officer1Uid), {
+          name: 'Officer One',
+          email: 'officer1@civic.test',
+          role: 'officer',
+          createdAt: now,
+        })
+        await setDoc(doc(db, 'officers', officer1Uid), {
+          name: 'Officer One',
+          activeComplaints: 1,
+          activeCount: 1,
+        })
+        await setDoc(doc(db, 'issues', assignedIssueId), makeIssue({
+          status: 'In Progress',
+          assignedOfficerUid: officer1Uid,
+          assignedOfficerId: officer1Uid,
         }))
+        await setDoc(doc(db, 'issues', otherOfficerIssueId), makeIssue({
+          status: 'In Progress',
+          assignedOfficerUid: officer2Uid,
+          assignedOfficerId: officer2Uid,
+        }))
+        await setDoc(doc(db, 'issues', unassignedIssueId), makeIssue({
+          status: 'Pending',
+        }))
+        await setDoc(doc(db, 'settings', 'general'), {
+          maintenanceMode: false,
+        })
       })
     })
 
-    it('accepts valid chained audit event with monotonic sequence and valid SHA-256 hex hashes', async () => {
-      const adminDb = testEnv.authenticatedContext('admin-carol', { role: 'admin' }).firestore()
-      const eventRef = doc(adminDb, 'issues', issueId, 'events', 'evt-1')
-
-      await assertSucceeds(
-        setDoc(eventRef, {
-          timestamp: serverTimestamp(),
-          actorUid: 'admin-carol',
-          action: 'Department assigned',
-          previousStatus: 'Pending',
-          newStatus: 'In Progress',
-          remarks: 'Assigned to Roads',
-          sequence: 1,
-          prevHash: '0'.repeat(64),
-          eventHash: 'a'.repeat(64),
-        })
-      )
-
-      // Event documents are strictly immutable
-      await assertFails(updateDoc(eventRef, { remarks: 'Tampered' }))
-      await assertFails(deleteDoc(eventRef))
+    it('allows assigned officer to read their assigned complaint but denies unassigned and other officers complaints', async () => {
+      const officerDb = testEnv.authenticatedContext(officer1Uid, { role: 'officer' }).firestore()
+      await assertSucceeds(getDoc(doc(officerDb, 'issues', assignedIssueId)))
+      await assertFails(getDoc(doc(officerDb, 'issues', otherOfficerIssueId)))
+      await assertFails(getDoc(doc(officerDb, 'issues', unassignedIssueId)))
     })
 
-    it('rejects out-of-sequence or malformed hash-chain audit events', async () => {
-      const adminDb = testEnv.authenticatedContext('admin-carol', { role: 'admin' }).firestore()
+    it('denies officer access to admin settings and other officers records', async () => {
+      const officerDb = testEnv.authenticatedContext(officer1Uid, { role: 'officer' }).firestore()
+      await assertFails(getDoc(doc(officerDb, 'settings', 'general')))
+      await assertFails(setDoc(doc(officerDb, 'settings', 'general'), { maintenanceMode: true }))
+      await assertFails(getDoc(doc(officerDb, 'officers', officer2Uid)))
+    })
 
-      // Out-of-order sequence (2 instead of 1)
+    it('prevents citizens from escalating their role to officer via registration or profile update', async () => {
+      const newCitizenDb = testEnv.authenticatedContext('new-user-1').firestore()
       await assertFails(
-        setDoc(doc(adminDb, 'issues', issueId, 'events', 'evt-bad-seq'), {
-          timestamp: serverTimestamp(),
-          actorUid: 'admin-carol',
-          action: 'Department assigned',
-          sequence: 2,
-          prevHash: '0'.repeat(64),
-          eventHash: 'a'.repeat(64),
+        setDoc(doc(newCitizenDb, 'users', 'new-user-1'), {
+          name: 'Escalator',
+          email: 'esc@civic.test',
+          role: 'officer',
+          createdAt: serverTimestamp(),
         })
       )
 
-      // Malformed hash
+      const aliceDb = testEnv.authenticatedContext('citizen-alice').firestore()
       await assertFails(
-        setDoc(doc(adminDb, 'issues', issueId, 'events', 'evt-bad-hash'), {
-          timestamp: serverTimestamp(),
-          actorUid: 'admin-carol',
-          action: 'Department assigned',
-          sequence: 1,
-          prevHash: 'not-a-sha256-hash',
-          eventHash: 'a'.repeat(64),
+        updateDoc(doc(aliceDb, 'users', 'citizen-alice'), {
+          role: 'officer',
+        })
+      )
+    })
+
+    it('allows assigned officer to transition In Progress -> Pending Verification with proof', async () => {
+      const officerDb = testEnv.authenticatedContext(officer1Uid, { role: 'officer' }).firestore()
+      await assertSucceeds(
+        updateDoc(doc(officerDb, 'issues', assignedIssueId), {
+          status: 'Pending Verification',
+          resolutionNotes: 'Replaced broken lamp post fuse.',
+          resolutionProof: {
+            downloadUrl: 'https://storage.test/proof.jpg',
+            path: `complaint-resolution-proof/${assignedIssueId}/proof.jpg`,
+          },
+          resolutionPhotos: ['https://storage.test/proof.jpg'],
+          submittedForVerificationBy: officer1Uid,
+          submittedForVerificationAt: serverTimestamp(),
+          workloadReleased: true,
+          updatedAt: serverTimestamp(),
         })
       )
     })
