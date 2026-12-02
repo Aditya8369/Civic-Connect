@@ -666,7 +666,9 @@ export function ReportPage() {
             latitude: latitude ? parseFloat(latitude) : null,
             longitude: longitude ? parseFloat(longitude) : null,
             status: 'Pending',
-            department: aiTriageResult?.department || '',
+            // AI department recommendations are advisory only. Department is
+            // assigned later by the administrative workflow.
+            department: '',
             severity: triageSeverity || 'Medium',
             priority: triageSeverity || 'Medium',
             aiTriage: aiTriageResult ? {
