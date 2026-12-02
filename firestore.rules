@@ -136,7 +136,8 @@ service cloud.firestore {
         ];
         // Workflow, assignment, audit and social fields may only be produced by
         // server-side/admin workflows. A reporter starts from a clean Pending doc.
-        return data.keys().hasOnly(allowedFields) &&
+        return hasValidReportRateLimit() &&
+               data.keys().hasOnly(allowedFields) &&
                data.keys().hasAll(['title', 'description', 'category', 'status', 'reportedBy', 'createdAt', 'updatedAt']) &&
                data.reportedBy == request.auth.uid &&
                data.status == 'Pending' &&
