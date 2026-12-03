@@ -31,6 +31,7 @@ import {
 import { useCivicGamification } from '@/hooks/useCivicGamification'
 import { BadgesShowcaseCard } from '@/components/citizen/BadgesShowcaseCard'
 import { CivicChampionLeaderboardCard } from '@/components/citizen/CivicChampionLeaderboardCard'
+import { CivicImpactCertificate } from '@/components/citizen/CivicImpactCertificate'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { sanitizeText } from '@/utils/sanitize'
 import toast from 'react-hot-toast'
@@ -449,7 +450,14 @@ export function ProfilePage() {
           loading={gamificationLoading}
         />
 
-        {/* Civic Champions Monthly Leaderboard Card */}
+        {/* Neighborhood Impact Certificate */}
+        <CivicImpactCertificate
+          userName={user?.name || name}
+          stats={gamificationStats}
+          score={score}
+          rank={currentUserRank}
+          badges={badges}
+        />
         <CivicChampionLeaderboardCard
           leaderboard={leaderboard}
           currentUserRank={currentUserRank}
