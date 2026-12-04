@@ -7,6 +7,11 @@ import { OfficerLayout } from '@/layouts/OfficerLayout'
 import { PageSkeleton } from '@/components/common/PageSkeleton'
 
 const HomePage = lazy(() => import('@/pages/HomePage').then((m) => ({ default: m.HomePage })))
+const TransparencyPortalPage = lazy(() =>
+  import('@/pages/public/TransparencyPortalPage').then((m) => ({
+    default: m.TransparencyPortalPage,
+  }))
+)
 const AuthPage = lazy(() => import('@/pages/auth/AuthPage').then((m) => ({ default: m.AuthPage })))
 const DashboardPage = lazy(() => import('@/pages/citizen/DashboardPage').then((m) => ({ default: m.DashboardPage })))
 const ReportPage = lazy(() => import('@/pages/citizen/ReportPage').then((m) => ({ default: m.ReportPage })))
@@ -36,6 +41,8 @@ export function AppRoutes() {
     <Suspense fallback={<PageSkeleton />}>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/transparency" element={<TransparencyPortalPage />} />
+        <Route path="/transparency/widget" element={<TransparencyPortalPage embedMode={true} />} />
         <Route path="/auth" element={<AuthPage />} />
 
         <Route
