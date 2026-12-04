@@ -56,6 +56,12 @@ const WardHealthScorecard = lazy(() =>
   }))
 )
 
+const WorkOrderDispatchPanel = lazy(() =>
+  import('@/components/admin/WorkOrderDispatchPanel').then((m) => ({
+    default: m.WorkOrderDispatchPanel,
+  }))
+)
+
 const statusVariant = {
   Pending: 'destructive',
   'In Progress': 'warning',
@@ -392,9 +398,31 @@ export function AdminDashboardPage() {
         >
           Analytics &amp; Predictive Heatmap
         </button>
+
+        <button
+          onClick={() => setActiveTab('work-orders')}
+          data-testid="tab-work-orders"
+          className={`py-2 px-4 text-sm font-semibold border-b-2 transition-colors ${
+            activeTab === 'work-orders'
+              ? 'border-primary-600 text-primary-600 dark:text-primary-400'
+              : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400'
+          }`}
+        >
+          Smart Dispatch &amp; Work Orders
+        </button>
       </div>
 
-      {activeTab === 'analytics' ? (
+      {activeTab === 'work-orders' ? (
+        <Suspense
+          fallback={
+            <div className="h-96 rounded-xl border border-gray-200 dark:border-gray-800 flex items-center justify-center text-gray-500">
+              Loading Smart Dispatch &amp; Work Orders...
+            </div>
+          }
+        >
+          <WorkOrderDispatchPanel complaints={complaints} />
+        </Suspense>
+      ) : activeTab === 'analytics' ? (
         <Suspense
           fallback={
             <div className="h-96 rounded-xl border border-gray-200 dark:border-gray-800 flex items-center justify-center text-gray-500">

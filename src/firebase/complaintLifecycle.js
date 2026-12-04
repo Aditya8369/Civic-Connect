@@ -747,7 +747,7 @@ export async function reviewComplaintDispute(
         previousStatus: 'Disputed',
         newStatus: nextStatus,
         remarks: trimmedRemarks,
-      }
+      })
     )
 
     updates.auditEventCount = chained.auditEventCount

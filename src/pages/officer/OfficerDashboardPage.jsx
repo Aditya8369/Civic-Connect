@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import {
   collection,
   query,
@@ -15,10 +16,12 @@ import {
   Loader2,
   ShieldCheck,
   AlertTriangle,
+  Route as RouteIcon,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { db } from '@/firebase/services'
 import { useAuth } from '@/hooks/useAuth'
+import { subscribeOfficerWorkOrders } from '@/firebase/workOrders'
 import { uploadResolutionProof } from '@/firebase/storage'
 import { submitResolutionForVerification } from '@/firebase/complaintLifecycle'
 import { ResolutionChatDrawer } from '@/components/chat/ResolutionChatDrawer'
@@ -71,6 +74,16 @@ export function OfficerDashboardPage({
   const [proofFile, setProofFile] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  const [workOrders, setWorkOrders] = useState([])
+
+  useEffect(() => {
+    if (!user?.uid || Array.isArray(complaintsOverride)) return undefined
+    return subscribeOfficerWorkOrders(
+      user.uid,
+      (list) => setWorkOrders(list),
+      () => {}
+    )
+  }, [user?.uid, complaintsOverride])
 
   useEffect(() => {
     if (Array.isArray(complaintsOverride)) {
@@ -198,6 +211,45 @@ export function OfficerDashboardPage({
         title="Field Officer Workspace"
         description="Assigned civic grievances, SLA deadlines, and resolution proof submission"
       />
+
+      {workOrders.length > 0 && (
+        <Card className="border-primary-200 dark:border-primary-900/50">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <RouteIcon className="h-4 w-4 text-primary-600" />
+              Assigned Route-Optimized Work Orders ({workOrders.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {workOrders.map((wo) => (
+              <div
+                key={wo.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-gray-800 p-3"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-gray-500">
+                      WO-{wo.id.slice(0, 6).toUpperCase()}
+                    </span>
+                    <Badge variant={wo.status === 'Completed' ? 'success' : 'default'}>
+                      {wo.status}
+                    </Badge>
+                    <Badge variant="outline">{wo.wardId}</Badge>
+                  </div>
+                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                    {wo.department} • {wo.ticketIds?.length || 0} stop(s) • {wo.scheduledDate || 'Today'}
+                  </p>
+                </div>
+                <Button size="sm" variant="default" className="h-8 text-xs gap-1.5" asChild>
+                  <Link to={`/officer/work-order/${wo.id}`}>
+                    <RouteIcon className="h-3.5 w-3.5" /> Open Route &amp; Checklist
+                  </Link>
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>
