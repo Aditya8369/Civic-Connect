@@ -156,9 +156,21 @@ export async function mergeComplaints({
     const consolidatedEndorsers = Array.from(new Set([...parentEndorsers, ...childEndorsers]))
     const endorsementCount = consolidatedEndorsers.length
 
-    const existingChildIds = Array.isArray(parent.mergedChildIds) ? parent.mergedChildIds : []
-    const childMergedIds = Array.isArray(child.mergedChildIds) ? child.mergedChildIds : []
+    const existingChildIds = Array.isArray(parent.mergedTicketIds)
+      ? parent.mergedTicketIds
+      : (Array.isArray(parent.mergedChildIds) ? parent.mergedChildIds : [])
+    const childMergedIds = Array.isArray(child.mergedTicketIds)
+      ? child.mergedTicketIds
+      : (Array.isArray(child.mergedChildIds) ? child.mergedChildIds : [])
     const mergedChildIds = Array.from(new Set([...existingChildIds, childId, ...childMergedIds]))
+
+    const parentUpvoters = (Array.isArray(parent.upvoterUids) ? parent.upvoterUids : []).filter(Boolean)
+    const childUpvoters = (Array.isArray(child.upvoterUids) ? child.upvoterUids : []).filter(Boolean)
+    const consolidatedUpvoters = Array.from(new Set([...parentUpvoters, ...childUpvoters, ...consolidatedEndorsers]))
+    const upvotesCount = Math.max(
+      typeof parent.upvotesCount === 'number' ? parent.upvotesCount : 0,
+      consolidatedUpvoters.length
+    )
 
     const existingChildComplaintIds = Array.isArray(parent.mergedChildComplaintIds)
       ? parent.mergedChildComplaintIds
@@ -181,10 +193,13 @@ export async function mergeComplaints({
 
     transaction.update(canonicalParentRef, {
       mergedChildIds,
+      mergedTicketIds: mergedChildIds,
       mergedChildComplaintIds,
       mergedReporters,
       endorsedBy: consolidatedEndorsers,
       endorsementCount,
+      upvoterUids: consolidatedUpvoters,
+      upvotesCount,
       updatedAt: serverTimestamp(),
     })
 
@@ -309,7 +324,9 @@ export async function unmergeComplaint({
     })
 
     // 2. Remove child from parent consolidated lists
-    const existingChildIds = Array.isArray(parent.mergedChildIds) ? parent.mergedChildIds : []
+    const existingChildIds = Array.isArray(parent.mergedTicketIds)
+      ? parent.mergedTicketIds
+      : (Array.isArray(parent.mergedChildIds) ? parent.mergedChildIds : [])
     const updatedChildIds = existingChildIds.filter(id => id !== childId)
 
     const childCid = child.complaintId || childDisplayId
@@ -323,6 +340,7 @@ export async function unmergeComplaint({
 
     transaction.update(parentRef, {
       mergedChildIds: updatedChildIds,
+      mergedTicketIds: updatedChildIds,
       mergedChildComplaintIds: updatedChildCids,
       mergedReporters: updatedReporters,
       updatedAt: now,

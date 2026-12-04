@@ -149,7 +149,7 @@ export default function CommunityFeed() {
     }
   }, [complaints, user?.uid])
 
-  // Upvote / Remove Upvote using isolated receipt + distributed sharded counter
+  // Upvote / Remove Upvote with optimistic UI updates + isolated receipt & sharded counter
   const handleToggleUpvote = async (issueId) => {
     if (!user) {
       toast.error(t('loginToUpvote'))
@@ -158,11 +158,29 @@ export default function CommunityFeed() {
 
     const issue = complaints.find((c) => c.id === issueId)
     const currentState = upvoteStates[issueId]
+    const prevUpvoters = Array.isArray(issue?.upvoterUids)
+      ? issue.upvoterUids
+      : (Array.isArray(issue?.upvotedBy) ? issue.upvotedBy : [])
+    const wasUpvoted = currentState
+      ? Boolean(currentState.upvoted)
+      : prevUpvoters.includes(user.uid)
     const baseCount =
       currentState?.upvotesCount ??
       (typeof issue?.upvotesCount === 'number'
         ? issue.upvotesCount
-        : (issue?.upvotedBy?.length || 0))
+        : prevUpvoters.length)
+
+    const optimisticUpvoted = !wasUpvoted
+    const optimisticCount = Math.max(0, baseCount + (optimisticUpvoted ? 1 : -1))
+
+    // Optimistic UI update
+    setUpvoteStates((prev) => ({
+      ...prev,
+      [issueId]: {
+        upvoted: optimisticUpvoted,
+        upvotesCount: optimisticCount,
+      },
+    }))
 
     try {
       const result = await toggleUpvote(issueId, user.uid)
@@ -170,11 +188,21 @@ export default function CommunityFeed() {
         ...prev,
         [issueId]: {
           upvoted: result.upvoted,
-          upvotesCount: Math.max(0, baseCount + result.delta),
+          upvotesCount: result.upvotesCount !== undefined
+            ? result.upvotesCount
+            : Math.max(0, baseCount + result.delta),
         },
       }))
     } catch (err) {
       console.error('Upvote transaction failed:', err)
+      // Roll back optimistic state
+      setUpvoteStates((prev) => ({
+        ...prev,
+        [issueId]: {
+          upvoted: wasUpvoted,
+          upvotesCount: baseCount,
+        },
+      }))
       toast.error(t('failedUpdateUpvote'))
     }
   }
@@ -387,9 +415,9 @@ export default function CommunityFeed() {
       ) : (
         <div className="space-y-4">
           {filteredComplaints.map((issue) => {
-            const upvotedBy = Array.isArray(issue.upvotedBy)
-              ? issue.upvotedBy
-              : []
+            const upvotedBy = Array.isArray(issue.upvoterUids)
+              ? issue.upvoterUids
+              : (Array.isArray(issue.upvotedBy) ? issue.upvotedBy : [])
             const stateOverride = upvoteStates[issue.id]
 
             const hasUpvoted = stateOverride

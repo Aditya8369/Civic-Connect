@@ -171,7 +171,8 @@ export async function endorseComplaint(id, uid, options = {}) {
 
 /**
  * Toggles a per-user upvote receipt at `/issues/{id}/upvotes/{uid}` and
- * updates a distributed shard under `/issues/{id}/upvoteShards/{shardId}`.
+ * updates a distributed shard under `/issues/{id}/upvoteShards/{shardId}`,
+ * while keeping `upvotesCount` and `upvoterUids` on `issues/{issueId}` in sync.
  */
 export async function toggleUpvote(issueId, uid, options = {}) {
   if (!issueId) throw new Error('issueId is required')
@@ -189,21 +190,41 @@ export async function toggleUpvote(issueId, uid, options = {}) {
       throw new Error('Issue does not exist')
     }
 
+    const issueData = issueSnap.data() || {}
+    const existingUpvoters = Array.isArray(issueData.upvoterUids)
+      ? issueData.upvoterUids.filter(Boolean)
+      : (Array.isArray(issueData.upvotedBy) ? issueData.upvotedBy.filter(Boolean) : [])
+    const baseCount =
+      typeof issueData.upvotesCount === 'number' && Number.isFinite(issueData.upvotesCount)
+        ? Math.max(0, issueData.upvotesCount)
+        : existingUpvoters.length
+
     const receiptSnap = await transaction.get(receiptRef)
     const shardSnap = await transaction.get(shardRef)
     const currentShardCount = shardSnap.exists()
       ? Math.max(0, Number(shardSnap.data()?.count) || 0)
       : 0
 
-    if (receiptSnap.exists()) {
-      transaction.delete(receiptRef)
+    const alreadyUpvoted = receiptSnap.exists() || existingUpvoters.includes(uid)
+
+    if (alreadyUpvoted) {
+      if (receiptSnap.exists()) {
+        transaction.delete(receiptRef)
+      }
       if (shardSnap.exists()) {
         transaction.update(shardRef, {
           count: Math.max(0, currentShardCount - 1),
           updatedAt: serverTimestamp(),
         })
       }
-      return { upvoted: false, delta: -1 }
+      const nextUpvoters = existingUpvoters.filter((id) => id !== uid)
+      const nextCount = Math.max(0, baseCount - 1)
+      transaction.update(issueRef, {
+        upvotesCount: nextCount,
+        upvoterUids: nextUpvoters,
+        updatedAt: serverTimestamp(),
+      })
+      return { upvoted: false, delta: -1, upvotesCount: nextCount, upvoterUids: nextUpvoters }
     }
 
     transaction.set(receiptRef, {
@@ -223,7 +244,15 @@ export async function toggleUpvote(issueId, uid, options = {}) {
       })
     }
 
-    return { upvoted: true, delta: 1 }
+    const nextUpvoters = Array.from(new Set([...existingUpvoters, uid]))
+    const nextCount = Math.max(baseCount + 1, nextUpvoters.length)
+    transaction.update(issueRef, {
+      upvotesCount: nextCount,
+      upvoterUids: nextUpvoters,
+      updatedAt: serverTimestamp(),
+    })
+
+    return { upvoted: true, delta: 1, upvotesCount: nextCount, upvoterUids: nextUpvoters }
   })
 
   return txResult
