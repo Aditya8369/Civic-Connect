@@ -24,7 +24,10 @@ import {
   XCircle,
   Upload,
   MessageSquare,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
+import { speakResolutionUpdate, stopSpeechSynthesis } from '@/utils/voiceTranslation'
 import { doc, getDoc, collection, onSnapshot, serverTimestamp } from 'firebase/firestore'
 import { resolveCitizenComplaintDocumentId } from '@/firebase/complaintReferences'
 import { db } from '@/firebase/services'
@@ -445,6 +448,44 @@ export function ComplaintDetailsPage() {
   const [disputeVoiceNote, setDisputeVoiceNote] = useState(null)
   const disputeFileInputRef = useRef(null)
   const [isChatDrawerOpen, setIsChatDrawerOpen] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
+
+  useEffect(() => {
+    return () => stopSpeechSynthesis()
+  }, [])
+
+  const handleToggleTts = () => {
+    if (isSpeaking) {
+      stopSpeechSynthesis()
+      setIsSpeaking(false)
+      return
+    }
+    if (!complaint) return
+    const summaryText = [
+      `Complaint ${getDisplayId(complaint)}.`,
+      `Title: ${complaint.title || 'Civic Issue'}.`,
+      `Current status: ${complaint.status}.`,
+      complaint.resolutionNotes ? `Officer resolution notes: ${complaint.resolutionNotes}.` : '',
+      complaint.status === 'Pending Verification'
+        ? 'Your complaint is awaiting your verification. You can accept or dispute the resolution.'
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+
+    speakResolutionUpdate(
+      summaryText,
+      complaint.audioNote?.speechLanguage || 'en-US',
+      {
+        onStart: () => setIsSpeaking(true),
+        onEnd: () => setIsSpeaking(false),
+        onError: () => {
+          setIsSpeaking(false)
+          toast.error('Text-to-Speech is not supported on this device.')
+        },
+      }
+    )
+  }
 
   useEffect(() => {
     if (!complaint?.reportedBy) return
@@ -898,6 +939,26 @@ export function ComplaintDetailsPage() {
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid="tts-listen-btn"
+                        className="gap-1.5"
+                        onClick={handleToggleTts}
+                      >
+                        {isSpeaking ? (
+                          <>
+                            <VolumeX className="h-4 w-4 text-red-600" />
+                            Stop Audio
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="h-4 w-4 text-primary-600" />
+                            Listen to Update
+                          </>
+                        )}
+                      </Button>
                       {canVerifyOrDispute && (
                         <>
                           <Button
