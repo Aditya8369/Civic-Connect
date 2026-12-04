@@ -66,6 +66,7 @@
     "oxlint": "^1.71.0",
     "tailwindcss": "^4.3.3",
     "vite": "^8.1.1",
+    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^3.0.7"
   }
 }

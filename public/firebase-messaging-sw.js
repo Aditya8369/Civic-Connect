@@ -202,3 +202,19 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// Background Sync listener: notify active window clients to flush the IndexedDB outbox in FIFO order
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'civic-connect-offline-complaints') {
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          client.postMessage({
+            type: 'CIVIC_OFFLINE_SYNC',
+            tag: event.tag,
+          });
+        }
+      })
+    );
+  }
+});

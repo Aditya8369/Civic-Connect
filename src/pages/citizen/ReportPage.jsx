@@ -1,5 +1,5 @@
 
-import { saveOfflineComplaint } from '@/utils/offlineQueue'
+import { enqueueOfflineSubmission } from '@/utils/offlineSyncQueue'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -541,7 +541,7 @@ export function ReportPage() {
           }
         }
 
-        await saveOfflineComplaint({
+        const queuedRecord = await enqueueOfflineSubmission({
           title: cleanTitle,
           description: cleanDescription,
           category: cleanCategory,
@@ -569,6 +569,9 @@ export function ReportPage() {
           wardName: resolvedJurisdiction?.wardName || null,
           zoneName: resolvedJurisdiction?.zoneName || null,
           jurisdictionMeta: resolvedJurisdiction || null,
+          upvotesCount: 0,
+          upvoterUids: [],
+          mergedTicketIds: [],
         })
 
         recordSubmissionTimestamp(user.uid, Date.now())
@@ -576,8 +579,13 @@ export function ReportPage() {
         isSubmittingRef.current = false
         setSubmitting(false)
 
-        toast.success(t('offlineComplaintSaved'))
-        navigate('/my-reports')
+        toast.success(
+          `Saved offline! Receipt ID: ${queuedRecord.localReceiptId}. Will auto-sync when online.`,
+          { duration: 6000 }
+        )
+        navigate('/my-reports', {
+          state: { offlineReceiptId: queuedRecord.localReceiptId },
+        })
         return
       }
 
