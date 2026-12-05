@@ -346,4 +346,44 @@ describe('WardHealthScorecard Component', () => {
       expect(resetBtn.getAttribute('type')).toBe('button')
     })
   })
+
+  describe('Loading and Error Fallback States', () => {
+    it('renders loading skeleton when loading is true', async () => {
+      await act(async () => {
+        root.render(<WardHealthScorecard complaints={[]} loading={true} />)
+      })
+
+      const skeleton = container.querySelector('[data-testid="ward-scorecard-skeleton"]')
+      expect(skeleton).not.toBeNull()
+      expect(skeleton.getAttribute('role')).toBe('status')
+      expect(skeleton.getAttribute('aria-label')).toBe('Loading ward health scorecard')
+    })
+
+    it('renders error fallback with retry button when error is provided', async () => {
+      const onRetry = vi.fn()
+      await act(async () => {
+        root.render(
+          <WardHealthScorecard
+            complaints={[]}
+            error="Network timeout"
+            onRetry={onRetry}
+          />
+        )
+      })
+
+      const errorCard = container.querySelector('[data-testid="ward-scorecard-error"]')
+      expect(errorCard).not.toBeNull()
+      expect(errorCard.getAttribute('role')).toBe('alert')
+      expect(errorCard.textContent).toContain('Network timeout')
+
+      const retryBtn = Array.from(errorCard.querySelectorAll('button')).find((b) =>
+        b.textContent.includes('Retry')
+      )
+      expect(retryBtn).not.toBeUndefined()
+      await act(async () => {
+        retryBtn.click()
+      })
+      expect(onRetry).toHaveBeenCalledTimes(1)
+    })
+  })
 })
