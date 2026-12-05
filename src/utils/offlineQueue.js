@@ -4,6 +4,12 @@ const DB_NAME = 'civic-connect-offline'
 const DB_VERSION = 1
 const STORE_NAME = 'pending-complaints'
 
+function notifyQueueChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('offline-queue-updated'))
+  }
+}
+
 function openDatabase() {
   return new Promise((resolve, reject) => {
     if (!('indexedDB' in window)) {
@@ -149,6 +155,7 @@ export async function saveOfflineComplaint(complaint) {
 
     transaction.oncomplete = () => {
       db.close()
+      notifyQueueChanged()
       resolve(record)
     }
 
@@ -226,6 +233,7 @@ export async function updateOfflineComplaintStatus(localId, syncStatus) {
 
     transaction.oncomplete = () => {
       db.close()
+      notifyQueueChanged()
       resolve(true)
     }
 
@@ -301,6 +309,7 @@ export async function removeOfflineComplaint(localId) {
 
     transaction.oncomplete = () => {
       db.close()
+      notifyQueueChanged()
       resolve(true)
     }
 
@@ -315,4 +324,27 @@ export async function removeOfflineComplaint(localId) {
 export async function getPendingComplaintCount(userId) {
   const complaints = await getPendingComplaints(userId)
   return complaints.length
+}
+
+// Count all queued complaints, including entries currently being synchronized.
+export async function getOfflineComplaintCount(userId) {
+  const db = await openDatabase()
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readonly')
+    const request = transaction.objectStore(STORE_NAME).getAll()
+
+    request.onsuccess = () => {
+      const count = (request.result || []).filter(
+        (complaint) => !userId || complaint.userId === userId
+      ).length
+      db.close()
+      resolve(count)
+    }
+
+    request.onerror = () => {
+      db.close()
+      reject(request.error)
+    }
+  })
 }
