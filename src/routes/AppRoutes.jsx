@@ -33,6 +33,7 @@ const AdminNotificationsPage = lazy(() => import('@/pages/admin/AdminNotificatio
 const AdminBroadcastPage = lazy(() => import('@/pages/admin/AdminBroadcastPage').then((m) => ({ default: m.AdminBroadcastPage })))
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })))
 const OfficerDashboardPage = lazy(() => import('@/pages/officer/OfficerDashboardPage').then((m) => ({ default: m.OfficerDashboardPage })))
+const OfficerWorkOrderPage = lazy(() => import('@/pages/officer/OfficerWorkOrderPage').then((m) => ({ default: m.OfficerWorkOrderPage })))
 
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
 
@@ -91,6 +92,7 @@ export function AppRoutes() {
           }
         >
           <Route path="/officer" element={<OfficerDashboardPage />} />
+          <Route path="/officer/work-order/:id" element={<OfficerWorkOrderPage />} />
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />
