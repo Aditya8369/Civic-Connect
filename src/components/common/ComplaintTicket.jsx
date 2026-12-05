@@ -1,4 +1,4 @@
-import { Clock, Share2 } from 'lucide-react'
+import { Clock, Share2, ThumbsUp } from 'lucide-react'
 import { CivicUnassignedCrestIcon } from '@/components/common/DepartmentCrest'
 import { getDisplayId } from '@/firebase/complaintId'
 
@@ -169,6 +169,38 @@ export function ComplaintShareButton({ onShare, label }) {
     >
       <Share2 className="h-4 w-4" aria-hidden="true" />
       {label}
+    </button>
+  )
+}
+
+export function SupportUpvoteButton({
+  upvoted = false,
+  count = 0,
+  onToggle,
+  disabled = false,
+  label = 'Support / Me Too',
+  supportedLabel = 'Supported',
+  className = '',
+}) {
+  return (
+    <button
+      type="button"
+      data-testid="support-upvote-btn"
+      onClick={onToggle}
+      disabled={disabled}
+      aria-pressed={upvoted}
+      aria-label={`${upvoted ? supportedLabel : label}: ${count}`}
+      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50 ${
+        upvoted
+          ? 'border-blue-600 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60'
+          : 'border-gray-300 bg-white text-gray-700 hover:border-blue-400 hover:bg-blue-50/60 hover:text-blue-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:border-blue-600 dark:hover:text-blue-300'
+      } ${className}`}
+    >
+      <ThumbsUp className={`h-3.5 w-3.5 ${upvoted ? 'fill-current' : ''}`} aria-hidden="true" />
+      <span>{upvoted ? supportedLabel : label}</span>
+      <span className="rounded-full bg-black/5 px-1.5 py-0.5 text-[11px] font-bold tabular-nums dark:bg-white/10">
+        {count}
+      </span>
     </button>
   )
 }

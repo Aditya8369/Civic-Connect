@@ -40,6 +40,7 @@ import {
 import { SlaBadge } from '@/components/common/SlaBadge'
 import { SlaEscalationBanner } from '@/components/admin/SlaEscalationBanner'
 import { DepartmentCsatWidget } from '@/components/admin/DepartmentCsatWidget'
+import { DepartmentScorecard } from '@/components/admin/DepartmentScorecard'
 import { DepartmentCrest, CategoryAvatar } from '@/components/common/DepartmentCrest'
 import { getSlaTargetDate, isSlaBreached } from '@/utils/sla'
 import { BulkActionsToolbar } from '@/components/admin/BulkActionsToolbar'
@@ -581,6 +582,14 @@ export function AdminReportsPage() {
       <SlaEscalationBanner
         complaints={complaints}
         onShowUrgentTickets={() => setShowUrgentOnly(true)}
+      />
+
+      <DepartmentScorecard
+        complaints={complaints}
+        onSelectDepartment={(dept) => {
+          setDepartmentFilter(dept)
+          setPageIndex(0)
+        }}
       />
 
       <DepartmentCsatWidget

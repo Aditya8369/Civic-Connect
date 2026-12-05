@@ -31,6 +31,7 @@ import { speakResolutionUpdate, stopSpeechSynthesis } from '@/utils/voiceTransla
 import { doc, getDoc, collection, onSnapshot, serverTimestamp } from 'firebase/firestore'
 import { resolveCitizenComplaintDocumentId } from '@/firebase/complaintReferences'
 import { db } from '@/firebase/services'
+import { toggleUpvote, getUpvoteState } from '@/firebase/endorseComplaint'
 import { getDisplayId } from '@/firebase/complaintId'
 import { sortEvents, formatEventDate } from '@/firebase/complaintEvents'
 import {
@@ -51,6 +52,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { SlaBadge, SlaCountdown } from '@/components/common/SlaBadge'
+import { SupportUpvoteButton } from '@/components/common/ComplaintTicket'
 import { DepartmentCrest, CategoryAvatar } from '@/components/common/DepartmentCrest'
 import { getSlaTargetDate } from '@/utils/sla'
 import {
@@ -448,44 +450,8 @@ export function ComplaintDetailsPage() {
   const [disputeVoiceNote, setDisputeVoiceNote] = useState(null)
   const disputeFileInputRef = useRef(null)
   const [isChatDrawerOpen, setIsChatDrawerOpen] = useState(false)
-  const [isSpeaking, setIsSpeaking] = useState(false)
-
-  useEffect(() => {
-    return () => stopSpeechSynthesis()
-  }, [])
-
-  const handleToggleTts = () => {
-    if (isSpeaking) {
-      stopSpeechSynthesis()
-      setIsSpeaking(false)
-      return
-    }
-    if (!complaint) return
-    const summaryText = [
-      `Complaint ${getDisplayId(complaint)}.`,
-      `Title: ${complaint.title || 'Civic Issue'}.`,
-      `Current status: ${complaint.status}.`,
-      complaint.resolutionNotes ? `Officer resolution notes: ${complaint.resolutionNotes}.` : '',
-      complaint.status === 'Pending Verification'
-        ? 'Your complaint is awaiting your verification. You can accept or dispute the resolution.'
-        : '',
-    ]
-      .filter(Boolean)
-      .join(' ')
-
-    speakResolutionUpdate(
-      summaryText,
-      complaint.audioNote?.speechLanguage || 'en-US',
-      {
-        onStart: () => setIsSpeaking(true),
-        onEnd: () => setIsSpeaking(false),
-        onError: () => {
-          setIsSpeaking(false)
-          toast.error('Text-to-Speech is not supported on this device.')
-        },
-      }
-    )
-  }
+  const [upvoteState, setUpvoteState] = useState({ upvoted: false, upvotesCount: 0 })
+  const [upvoting, setUpvoting] = useState(false)
 
   useEffect(() => {
     if (!complaint?.reportedBy) return
@@ -508,6 +474,67 @@ export function ComplaintDetailsPage() {
       active = false
     }
   }, [complaint?.reportedBy, user?.uid, user?.name, user?.displayName, user?.email])
+
+  useEffect(() => {
+    if (!complaint?.id) return
+    const fallbackUpvoters = Array.isArray(complaint.upvoterUids)
+      ? complaint.upvoterUids
+      : (Array.isArray(complaint.upvotedBy) ? complaint.upvotedBy : [])
+    const fallbackCount =
+      typeof complaint.upvotesCount === 'number'
+        ? complaint.upvotesCount
+        : fallbackUpvoters.length
+
+    setUpvoteState({
+      upvoted: Boolean(user?.uid && fallbackUpvoters.includes(user.uid)),
+      upvotesCount: fallbackCount,
+    })
+
+    let active = true
+    getUpvoteState(complaint.id, user?.uid, { fallbackCount })
+      .then((state) => {
+        if (!active) return
+        setUpvoteState({
+          upvoted: state.upvoted || Boolean(user?.uid && fallbackUpvoters.includes(user.uid)),
+          upvotesCount: Math.max(state.upvotesCount, fallbackCount),
+        })
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [complaint?.id, complaint?.upvotesCount, complaint?.upvoterUids, complaint?.upvotedBy, user?.uid])
+
+  const handleToggleSupport = async () => {
+    if (!user) {
+      toast.error('Please sign in to support this issue.')
+      return
+    }
+    if (!complaint?.id || upvoting) return
+
+    const prevState = upvoteState
+    const nextUpvoted = !prevState.upvoted
+    const nextCount = Math.max(0, prevState.upvotesCount + (nextUpvoted ? 1 : -1))
+
+    // Optimistic UI update
+    setUpvoteState({ upvoted: nextUpvoted, upvotesCount: nextCount })
+    setUpvoting(true)
+
+    try {
+      const result = await toggleUpvote(complaint.id, user.uid)
+      setUpvoteState({
+        upvoted: result.upvoted,
+        upvotesCount: result.upvotesCount !== undefined ? result.upvotesCount : nextCount,
+      })
+    } catch (err) {
+      console.error('Support toggle failed:', err)
+      setUpvoteState(prevState)
+      toast.error('Failed to update support status.')
+    } finally {
+      setUpvoting(false)
+    }
+  }
 
   const handlePrintReceipt = () => {
     if (typeof window !== 'undefined' && typeof window.print === 'function') {
@@ -939,26 +966,12 @@ export function ComplaintDetailsPage() {
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-testid="tts-listen-btn"
-                        className="gap-1.5"
-                        onClick={handleToggleTts}
-                      >
-                        {isSpeaking ? (
-                          <>
-                            <VolumeX className="h-4 w-4 text-red-600" />
-                            Stop Audio
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="h-4 w-4 text-primary-600" />
-                            Listen to Update
-                          </>
-                        )}
-                      </Button>
+                      <SupportUpvoteButton
+                        upvoted={upvoteState.upvoted}
+                        count={upvoteState.upvotesCount}
+                        disabled={upvoting}
+                        onToggle={handleToggleSupport}
+                      />
                       {canVerifyOrDispute && (
                         <>
                           <Button

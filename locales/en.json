@@ -961,5 +961,16 @@
   "feedbackSentimentNeutral": "Neutral",
   "feedbackSentimentNegative": "Negative",
   "feedbackScoreLabel": "{score}% CSAT",
-  "reviewCountLabel": "{count} reviews"
+  "reviewCountLabel": "{count} reviews",
+  "departmentScorecardTitle": "Department Performance & SLA Scorecard",
+  "departmentScorecardDescription": "Resolution turnaround time, SLA compliance rate, and overdue backlog across municipal departments.",
+  "avgResolutionTurnaround": "Avg. Turnaround",
+  "slaComplianceRate": "SLA Compliance",
+  "overdueBacklogCount": "Overdue Backlog",
+  "assignedTicketsLabel": "{count} assigned",
+  "slaTargetLabel": "SLA Target: {hours}h",
+  "scorecardStatusGood": "On Track",
+  "scorecardStatusWarning": "At Risk",
+  "scorecardStatusCritical": "Critical",
+  "scorecardStatusNoData": "No Data"
 }

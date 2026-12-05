@@ -3,6 +3,7 @@ import cors from 'cors'
 import express, { type ErrorRequestHandler, type Request } from 'express'
 import { ApiError } from './middleware/auth.js'
 import { systemRouter } from './routes/system.js'
+import { publicRouter } from './routes/public.js'
 
 export interface CorrelatedRequest extends Request {
   id?: string
@@ -61,6 +62,7 @@ app.get('/health', (_req, res) => {
   res.json({ success: true, data: { status: 'ok', timestamp: new Date().toISOString(), projectId: projectEnvironment() } })
 })
 app.use('/api/v1/system', systemRouter)
+app.use('/api/v1/public', publicRouter)
 app.use((_req, _res, next) => next(new ApiError(404, 'Route not found.', 'not_found')))
 
 export const errorHandler: ErrorRequestHandler = (error, req: CorrelatedRequest, res, next) => {

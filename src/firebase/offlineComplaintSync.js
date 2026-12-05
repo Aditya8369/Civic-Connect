@@ -192,6 +192,7 @@ export function syncOfflineComplaint(complaint, session, options = {}) {
 
         const issueData = {
           complaintId,
+          ...(complaint.localReceiptId ? { localReceiptId: complaint.localReceiptId } : {}),
           title: sanitizeText(complaint.title),
           description: sanitizeMarkdown(complaint.description),
           category: sanitizeText(complaint.category),
