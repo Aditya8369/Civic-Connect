@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef } from 'react'
+import { useEffect, useCallback, useRef, useState } from 'react'
 import { auth } from '@/firebase/services'
 import { syncOfflineComplaint } from '@/firebase/offlineComplaintSync'
 import { useAuth } from '@/hooks/useAuth'
@@ -17,14 +17,34 @@ import {
 export function useOfflineSync() {
   const { user } = useAuth()
   const syncingRef = useRef(null)
-  const retryTimerRef = useRef(null)
+  const [pendingCount, setPendingCount] = useState(0)
+  const [isOnline, setIsOnline] = useState(
+    () => typeof navigator === 'undefined' || navigator.onLine
+  )
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [hasFailed, setHasFailed] = useState(false)
+
+  const refreshQueue = useCallback(async () => {
+    if (!user?.uid) {
+      setPendingCount(0)
+      return
+    }
+
+    try {
+      const count = await offlineQueue.getOfflineComplaintCount(user.uid)
+      setPendingCount(count)
+    } catch (error) {
+      console.error('Unable to read offline complaint queue:', error)
+    }
+  }, [user?.uid])
 
   const syncComplaints = useCallback(async ({ forceAll = false } = {}) => {
     const session = auth.currentUser
     if (
       typeof navigator === 'undefined' ||
       !navigator.onLine ||
-      !session || session.uid !== user?.uid ||
+      !session ||
+      session.uid !== user?.uid ||
       syncingRef.current === session
     ) {
       return
@@ -36,6 +56,8 @@ export function useOfflineSync() {
     }
 
     syncingRef.current = session
+    setIsSyncing(true)
+    setHasFailed(false)
 
     try {
       await withOfflineSyncLock(async () => {
@@ -73,9 +95,11 @@ export function useOfflineSync() {
             await offlineQueue.markComplaintSyncing?.(complaint.localId)
             await syncOfflineComplaint(complaint, session)
             await offlineQueue.removeOfflineComplaint(complaint.localId)
+            console.log('Offline complaint synchronized:', complaint.localId)
           } catch (error) {
+            setHasFailed(true)
             await offlineQueue.markComplaintPending?.(complaint.localId)
-            console.error('Failed to synchronize legacy complaint:', complaint.localId, error)
+            console.error('Failed to synchronize complaint:', complaint.localId, error)
           }
         }
 
@@ -93,42 +117,35 @@ export function useOfflineSync() {
         }
       })
     } catch (error) {
+      setHasFailed(true)
       console.error('Offline synchronization failed:', error)
     } finally {
       if (syncingRef.current === session) syncingRef.current = null
+      setIsSyncing(false)
+      await refreshQueue()
     }
-  }, [user?.uid])
+  }, [user?.uid, refreshQueue])
 
   useEffect(() => {
     const handleOnline = () => {
+      setIsOnline(true)
       syncComplaints()
     }
-
-    const handleServiceWorkerMessage = (event) => {
-      if (event?.data?.type === 'CIVIC_OFFLINE_SYNC') {
-        syncComplaints()
-      }
-    }
+    const handleOffline = () => setIsOnline(false)
+    const handleQueueChange = () => refreshQueue()
 
     window.addEventListener('online', handleOnline)
-    if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
-      navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage)
-    }
-
-    // Check for pending complaints when the app opens
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('offline-queue-updated', handleQueueChange)
+    refreshQueue()
     syncComplaints()
 
     return () => {
       window.removeEventListener('online', handleOnline)
-      if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
-        navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage)
-      }
-      if (retryTimerRef.current) {
-        clearTimeout(retryTimerRef.current)
-        retryTimerRef.current = null
-      }
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('offline-queue-updated', handleQueueChange)
     }
-  }, [syncComplaints])
+  }, [refreshQueue, syncComplaints])
 
-  return { syncComplaints }
+  return { syncComplaints, pendingCount, isOnline, isSyncing, hasFailed }
 }

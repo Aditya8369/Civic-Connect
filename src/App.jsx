@@ -10,7 +10,7 @@ import KeyboardShortcutsModal from '@/components/common/KeyboardShortcutsModal'
 
 
 import OfflineBanner from '@/components/common/OfflineBanner'
-import OfflineSyncManager from '@/components/common/OfflineSyncManager'
+import SyncStatusPill from '@/components/common/SyncStatusPill'
 import AccessibilityBar from '@/components/common/AccessibilityBar'
 
 
@@ -23,7 +23,7 @@ function App() {
             <AuthProvider>
               <SpotlightProvider>
                 <OfflineBanner />
-                <OfflineSyncManager />
+                <SyncStatusPill />
                 <KeyboardShortcutsModal />
                 <AccessibilityBar />
 

@@ -14,6 +14,36 @@ import {
 const ACTIVE_STATUSES = Object.freeze(['Pending', 'In Progress', 'Reopened'])
 const TERMINAL_STATUSES = Object.freeze(['Resolved', 'Rejected', 'Merged - Duplicate'])
 
+function stageConsolidatedResolutionNotifications(transaction, firestoreDb, complaintId, complaint, actorUid) {
+  const subscriberUids = new Set([
+    ...(Array.isArray(complaint?.upvoterUids) ? complaint.upvoterUids : []),
+    ...(Array.isArray(complaint?.upvotedBy) ? complaint.upvotedBy : []),
+    ...(Array.isArray(complaint?.endorsedBy) ? complaint.endorsedBy : []),
+    ...(Array.isArray(complaint?.mergedReporters) ? complaint.mergedReporters : []),
+  ].filter((uid) => typeof uid === 'string' && uid.trim()))
+
+  if (complaint?.reportedBy) {
+    subscriberUids.delete(complaint.reportedBy)
+  }
+
+  const issueDisplayId = complaint?.complaintId || complaintId
+  for (const uid of subscriberUids) {
+    addNotificationToBatch(
+      transaction,
+      {
+        recipientUid: uid,
+        recipientRole: 'citizen',
+        senderUid: actorUid || 'system',
+        issueId: issueDisplayId,
+        type: 'consolidated_resolution_broadcast',
+        title: `Supported Issue Resolved (${issueDisplayId})`,
+        message: `"${complaint?.title || 'Civic Complaint'}" has been resolved with verification proof.`,
+      },
+      firestoreDb
+    )
+  }
+}
+
 /**
  * Commits a complaint status transition inside a Firestore transaction.
  *
@@ -107,6 +137,15 @@ export function commitComplaintTransition(
     }
 
     if (notification) addNotificationToBatch(transaction, notification)
+    if (nextStatus === 'Resolved' && complaint.status !== 'Resolved') {
+      stageConsolidatedResolutionNotifications(
+        transaction,
+        db,
+        id,
+        complaint,
+        changes.resolvedBy || changes.acceptedBy || complaint.assignedOfficerId
+      )
+    }
   })
 }
 
@@ -571,6 +610,13 @@ export async function acceptComplaintResolution(
 
     transaction.update(complaintRef, updates)
     decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
+    stageConsolidatedResolutionNotifications(
+      transaction,
+      firestoreDb,
+      complaintId,
+      complaint,
+      citizenUser.uid
+    )
 
     return {
       success: true,
@@ -756,6 +802,13 @@ export async function reviewComplaintDispute(
     transaction.update(complaintRef, updates)
     if (nextStatus === 'Resolved') {
       decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
+      stageConsolidatedResolutionNotifications(
+        transaction,
+        firestoreDb,
+        complaintId,
+        complaint,
+        adminUser.uid
+      )
     }
 
     if (complaint.reportedBy) {
