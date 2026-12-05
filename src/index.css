@@ -371,3 +371,43 @@ html.high-contrast :focus-visible {
   }
 }
 
+
+/* Civic-Connect Neighborhood Impact Certificate - Issue #159 */
+@media print {
+  body:has(.civic-impact-certificate) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.civic-impact-certificate) .civic-impact-certificate,
+  body:has(.civic-impact-certificate) .civic-impact-certificate * {
+    visibility: visible !important;
+  }
+
+  body:has(.civic-impact-certificate) .civic-impact-certificate {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 24px !important;
+    border: 2px solid #d6a63c !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .civic-impact-certificate button,
+  .civic-impact-certificate .no-print {
+    display: none !important;
+  }
+
+  .civic-impact-certificate h2,
+  .civic-impact-certificate h3,
+  .civic-impact-certificate p,
+  .civic-impact-certificate li {
+    color: #111827 !important;
+  }
+}
