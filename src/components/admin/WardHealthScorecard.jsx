@@ -39,7 +39,12 @@ const DEFAULT_CATEGORIES = [
   'Other',
 ]
 
-export function WardHealthScorecard({ complaints = [] }) {
+export function WardHealthScorecard({
+  complaints = [],
+  loading = false,
+  error = null,
+  onRetry,
+}) {
   const [timeWindow, setTimeWindow] = useState('90') // default last 90 days
   const [category, setCategory] = useState('All')
   const [resolutionSpeed, setResolutionSpeed] = useState('all')
@@ -102,6 +107,73 @@ export function WardHealthScorecard({ complaints = [] }) {
   }
 
   const mapCenter = [28.6139, 77.209]
+
+  if (loading) {
+    return (
+      <div
+        data-testid="ward-scorecard-skeleton"
+        role="status"
+        aria-label="Loading ward health scorecard"
+        className="space-y-6 animate-pulse"
+      >
+        <Card>
+          <CardContent className="p-4 sm:p-5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="h-10 rounded-lg bg-stone-200 dark:bg-stone-800" />
+              <div className="h-10 rounded-lg bg-stone-200 dark:bg-stone-800" />
+              <div className="h-10 rounded-lg bg-stone-200 dark:bg-stone-800" />
+            </div>
+          </CardContent>
+        </Card>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((idx) => (
+            <Card key={idx}>
+              <CardContent className="p-5 space-y-3">
+                <div className="h-4 w-24 rounded bg-stone-200 dark:bg-stone-800" />
+                <div className="h-8 w-16 rounded bg-stone-200 dark:bg-stone-800" />
+                <div className="h-3 w-32 rounded bg-stone-200 dark:bg-stone-800" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    const errorMessage =
+      typeof error === 'string'
+        ? error
+        : error?.message || 'Unable to load ward health scorecard data.'
+
+    return (
+      <Card
+        data-testid="ward-scorecard-error"
+        role="alert"
+        className="border-red-200 dark:border-red-900/60"
+      >
+        <CardContent className="p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                Failed to load Ward Health Scorecard
+              </h3>
+              <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
+                {errorMessage}
+              </p>
+            </div>
+          </div>
+          {typeof onRetry === 'function' && (
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              <RotateCcw className="h-4 w-4 mr-1.5" aria-hidden="true" />
+              Retry
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <div className="space-y-6">
