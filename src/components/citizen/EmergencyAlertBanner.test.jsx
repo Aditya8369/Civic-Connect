@@ -341,4 +341,47 @@ describe('EmergencyAlertBannerView', () => {
 
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
+
+  it('sets appropriate ARIA role and label for live alert vs preview mode', () => {
+    act(() => {
+      root.render(
+        <EmergencyAlertBannerView
+          broadcast={criticalBroadcast}
+          preview={false}
+        />
+      )
+    })
+
+    const alertBanner = latestBanner()
+    expect(alertBanner.getAttribute('role')).toBe('alert')
+    expect(alertBanner.getAttribute('aria-label')).toContain('Flash flood warning')
+
+    act(() => {
+      root.render(
+        <EmergencyAlertBannerView
+          broadcast={criticalBroadcast}
+          preview={true}
+        />
+      )
+    })
+
+    const previewBanner = latestBanner()
+    expect(previewBanner.getAttribute('role')).toBe('status')
+    expect(previewBanner.getAttribute('aria-label')).toBe('Emergency alert preview')
+  })
+
+  it('marks decorative accent bar and icon as aria-hidden', () => {
+    act(() => {
+      root.render(
+        <EmergencyAlertBannerView
+          broadcast={criticalBroadcast}
+          onDismiss={vi.fn()}
+        />
+      )
+    })
+
+    const banner = latestBanner()
+    const hiddenElements = banner.querySelectorAll('[aria-hidden="true"]')
+    expect(hiddenElements.length).toBeGreaterThanOrEqual(2)
+  })
 })
