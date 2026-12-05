@@ -60,9 +60,10 @@ export default function OfflineBanner({ userId = null }) {
         <div
           role="status"
           aria-live="polite"
+          aria-atomic="true"
           aria-label={t('offlineStatus')}
           data-testid="offline-status-banner"
-          className="flex flex-wrap items-center justify-center gap-3 bg-red-600 px-4 py-2.5 text-sm font-medium text-white"
+          className="flex flex-wrap items-center justify-center gap-3 bg-red-700 px-4 py-2.5 text-sm font-medium text-white"
         >
           <div className="flex items-center gap-2">
             <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />

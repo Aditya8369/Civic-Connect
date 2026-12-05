@@ -162,4 +162,20 @@ describe('OfflineBanner Component', () => {
     })
     expect(container.querySelector('[role="status"]')).toBeNull()
   })
+
+  it('includes WCAG AA contrast classes and aria-live="polite" with aria-atomic="true"', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    act(() => {
+      root.render(<OfflineBanner />)
+    })
+
+    const banner = container.querySelector('[data-testid="offline-status-banner"]')
+    expect(banner).not.toBeNull()
+    expect(banner.getAttribute('role')).toBe('status')
+    expect(banner.getAttribute('aria-live')).toBe('polite')
+    expect(banner.getAttribute('aria-atomic')).toBe('true')
+    expect(banner.className).toContain('bg-red-700')
+    expect(banner.className).toContain('text-white')
+  })
 })
