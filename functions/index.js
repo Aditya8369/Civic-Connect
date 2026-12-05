@@ -47,3 +47,9 @@ export {
   normalizeSeverity,
 } from './imageTriage.js'
 
+export {
+  onVoiceReportUpload,
+  handleVoiceReportUpload,
+  transcribeAndTranslateVoiceNote,
+} from './voiceTranscription.js'
+

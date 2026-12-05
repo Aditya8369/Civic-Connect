@@ -1507,7 +1507,55 @@ export function AdminComplaintDetailsPage() {
                   </div>
                 )}
 
-              <ComplaintAudioPlayer audioNote={complaint.audioNote} />
+              {(complaint.audioNote || complaint.audioTranscription) && (
+                <div
+                  data-testid="admin-dual-language-panel"
+                  className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/20 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
+                      Dual-Language Voice Memo &amp; AI Translation
+                    </h4>
+                    {(complaint.audioTranscription?.detectedLanguage || complaint.audioNote?.speechLanguage) && (
+                      <Badge variant="outline" className="text-[10px]">
+                        Language: {complaint.audioTranscription?.detectedLanguage || complaint.audioNote?.speechLanguage}
+                      </Badge>
+                    )}
+                  </div>
+
+                  {complaint.audioNote && (
+                    <ComplaintAudioPlayer audioNote={complaint.audioNote} />
+                  )}
+
+                  {(complaint.audioTranscription?.originalTranscript ||
+                    complaint.audioNote?.transcript ||
+                    complaint.audioTranscription?.englishTranslation) && (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div className="rounded-lg border border-indigo-100 bg-white p-3 dark:border-indigo-900/40 dark:bg-gray-900/80">
+                        <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1">
+                          Original Vernacular Transcript
+                        </p>
+                        <p className="text-xs text-gray-800 dark:text-gray-200 whitespace-pre-wrap leading-relaxed">
+                          {complaint.audioTranscription?.originalTranscript ||
+                            complaint.audioNote?.transcript ||
+                            'Processing audio transcript...'}
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg border border-indigo-100 bg-white p-3 dark:border-indigo-900/40 dark:bg-gray-900/80">
+                        <p className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 mb-1">
+                          English Translation &amp; Summary
+                        </p>
+                        <p className="text-xs text-gray-800 dark:text-gray-200 whitespace-pre-wrap leading-relaxed">
+                          {complaint.audioTranscription?.englishTranslation ||
+                            complaint.audioTranscription?.englishSummary ||
+                            'Awaiting server translation...'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="mt-4 flex items-start gap-2 text-sm text-gray-500 dark:text-gray-400">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0" />

@@ -24,7 +24,10 @@ import {
   XCircle,
   Upload,
   MessageSquare,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
+import { speakResolutionUpdate, stopSpeechSynthesis } from '@/utils/voiceTranslation'
 import { doc, getDoc, collection, onSnapshot, serverTimestamp } from 'firebase/firestore'
 import { resolveCitizenComplaintDocumentId } from '@/firebase/complaintReferences'
 import { db } from '@/firebase/services'

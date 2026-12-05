@@ -23,6 +23,7 @@ import {
   deleteComplaintEvidence,
 } from '@/firebase/storage'
 import VoiceRecorder from '@/components/citizen/VoiceRecorder'
+import { buildBilingualComplaintFields } from '@/utils/voiceTranslation'
 import { AITriageCard } from '@/components/citizen/AITriageCard'
 import { analyzeComplaintPhoto } from '@/utils/aiTriage'
 import {
@@ -701,6 +702,8 @@ export function ReportPage() {
             filename: audioUpload.filename,
             durationSeconds: audioUpload.durationSeconds,
             contentType: audioUpload.contentType,
+            ...(voiceNote?.transcript ? { transcript: voiceNote.transcript } : {}),
+            ...(voiceNote?.speechLanguage ? { speechLanguage: voiceNote.speechLanguage } : {}),
           }
         : null
 
@@ -889,7 +892,21 @@ export function ReportPage() {
               <div className="space-y-2">
                 <Label>{t('voiceNoteOptional')}</Label>
                 <VoiceRecorder
-                  onRecordingComplete={setVoiceNote}
+                  onRecordingComplete={(recorded) => {
+                    setVoiceNote(recorded)
+                    if (recorded?.transcript) {
+                      const bilingual = buildBilingualComplaintFields({
+                        transcript: recorded.transcript,
+                        speechLanguage: recorded.speechLanguage,
+                      })
+                      if (!title.trim() && bilingual.title) {
+                        setTitle(bilingual.title)
+                      }
+                      if (!description.trim() && bilingual.description) {
+                        setDescription(bilingual.description)
+                      }
+                    }
+                  }}
                   disabled={submitting}
                 />
                 <p className="text-xs text-muted-foreground">
