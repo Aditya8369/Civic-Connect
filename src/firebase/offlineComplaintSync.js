@@ -10,6 +10,7 @@ import { addNotificationToBatch } from './notifications'
 import { uploadComplaintPhoto, uploadComplaintAudio, deleteComplaintEvidence } from './storage'
 import { getWardById } from '@/utils/wardBoundaries'
 import { resolveJurisdictionRouting } from './wardRouting'
+import { computeSlaDeadlineTimestamp, getSlaHoursForCategory } from '@/config/slaRules'
 
 export function normalizePhotoFile(complaint) {
   const photo = complaint?.photoFile || complaint?.photoBlob
@@ -201,6 +202,9 @@ export function syncOfflineComplaint(complaint, session, options = {}) {
           longitude: complaint.longitude ?? null,
           status: 'Pending',
           department: '',
+          slaDeadline: computeSlaDeadlineTimestamp(complaint.category, '', new Date()),
+          slaTargetHours: getSlaHoursForCategory(complaint.category),
+          isEscalated: false,
           severity: complaint.severity || 'Medium',
           priority: complaint.priority || complaint.severity || 'Medium',
           aiTriage: complaint.aiTriage ? {

@@ -11,6 +11,7 @@ import {
   collection, doc, getDocFromServer, runTransaction, serverTimestamp, query, where, getDocs,
 } from 'firebase/firestore'
 import { db, ensureAppCheckToken } from '@/firebase/services'
+import { computeSlaDeadlineTimestamp, getSlaHoursForCategory } from '@/config/slaRules'
 import { assertReportCooldownElapsed, writeReportRateLimit } from '@/firebase/reportRateLimit'
 import { endorseComplaint, toggleUpvote } from '@/firebase/endorseComplaint'
 import { allocateComplaintId, getDisplayId } from '@/firebase/complaintId'
@@ -758,6 +759,9 @@ export function ReportPage() {
             upvotesCount: 0,
             upvoterUids: [],
             mergedTicketIds: [],
+            slaDeadline: computeSlaDeadlineTimestamp(cleanCategory, '', new Date()),
+            slaTargetHours: getSlaHoursForCategory(cleanCategory),
+            isEscalated: false,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           }

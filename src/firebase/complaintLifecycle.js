@@ -116,7 +116,22 @@ export function commitComplaintTransition(
       }
     }
 
-    transaction.update(ref, { ...changes, ...chainUpdates })
+    const isReopenedAfterResolution =
+      complaint.status === 'Resolved' && nextStatus === 'Reopened'
+
+    const transitionPayload = {
+      ...changes,
+      ...chainUpdates,
+      ...(isReopenedAfterResolution
+        ? {
+            isEscalated: true,
+            escalatedAt: serverTimestamp(),
+            escalationReason: changes.escalationReason || 'Reopened after resolution',
+          }
+        : {}),
+    }
+
+    transaction.update(ref, transitionPayload)
 
     // Update officer workload atomically if applicable
     if (officerRef && officerData) {
@@ -137,6 +152,22 @@ export function commitComplaintTransition(
     }
 
     if (notification) addNotificationToBatch(transaction, notification)
+    if (isReopenedAfterResolution) {
+      const displayId = complaint.complaintId || id
+      addNotificationToBatch(
+        transaction,
+        {
+          recipientRole: 'department_lead',
+          senderUid: changes.reopenedBy || 'system',
+          issueId: displayId,
+          type: 'sla_escalation',
+          priority: 'urgent',
+          title: `Escalated Reopened Ticket (${displayId})`,
+          message: `Resolved ticket "${complaint.title || displayId}" (${complaint.department || complaint.category || 'General'}) was reopened and auto-escalated to senior department leads.`,
+        },
+        db
+      )
+    }
     if (nextStatus === 'Resolved' && complaint.status !== 'Resolved') {
       stageConsolidatedResolutionNotifications(
         transaction,
