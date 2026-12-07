@@ -926,23 +926,26 @@ export function ComplaintDetailsPage() {
                         <SlaBadge complaint={complaint} />
                       </div>
                       <h1 className="text-xl font-bold text-gray-900 dark:text-white mt-1">{complaint.title}</h1>
-                      {complaint.status === 'Merged - Duplicate' && (
+                      {(complaint.status === 'Merged - Duplicate' ||
+                        complaint.status === 'Merged' ||
+                        complaint.status === 'Closed - Duplicate') && (
                         <div className="mt-3 rounded-lg border border-purple-200 bg-purple-50 p-3 text-sm dark:border-purple-900/50 dark:bg-purple-900/20">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <GitMerge className="h-4 w-4 text-purple-600 dark:text-purple-400 shrink-0" />
                               <span className="font-medium text-purple-900 dark:text-purple-200">
-                                Consolidated with ticket: <span className="font-mono font-semibold">{complaint.mergedInto || 'CMP-XXXX-XXXX'}</span>
+                                Consolidated with ticket: <span className="font-mono font-semibold">{complaint.masterDisplayId || complaint.mergedInto || 'CMP-XXXX-XXXX'}</span>
                               </span>
                             </div>
-                            {(complaint.mergedIntoId || complaint.mergedInto) && (
+                            {(complaint.masterTicketId || complaint.mergedIntoId || complaint.mergedInto) && (
                               <Button
                                 variant="outline"
                                 size="sm"
+                                data-testid="view-master-ticket-btn"
                                 className="h-7 text-xs gap-1 border-purple-300 dark:border-purple-800 text-purple-700 dark:text-purple-300"
-                                onClick={() => navigate(`/complaints/${complaint.mergedIntoId || complaint.mergedInto}`)}
+                                onClick={() => navigate(`/complaints/${complaint.masterTicketId || complaint.mergedIntoId || complaint.mergedInto}`)}
                               >
-                                <ExternalLink className="h-3 w-3" /> View Consolidated Ticket
+                                <ExternalLink className="h-3 w-3" /> View Master Ticket
                               </Button>
                             )}
                           </div>

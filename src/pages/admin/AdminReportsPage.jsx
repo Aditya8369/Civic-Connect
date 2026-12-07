@@ -7,6 +7,7 @@ import {
   Download,
   FileText,
   Flag,
+  GitMerge,
   LoaderCircle,
   Search,
   X,
@@ -30,6 +31,17 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  findNearbyActiveMasterTickets,
+  mergeIntoMasterTicket,
+} from '@/firebase/complaintMerge'
 import {
   Select,
   SelectContent,
@@ -176,6 +188,10 @@ export function AdminReportsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [showSuggestions, setShowSuggestions] = useState(false)
+  const [mergeTarget, setMergeTarget] = useState(null)
+  const [nearbyMasters, setNearbyMasters] = useState([])
+  const [loadingMasters, setLoadingMasters] = useState(false)
+  const [mergingId, setMergingId] = useState(null)
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -1025,6 +1041,39 @@ export function AdminReportsPage() {
                       </span>{' '}
                       {formatDate(complaint.createdAt, language) || '-'}
                     </p>
+
+                    {complaint.status !== 'Resolved' &&
+                      complaint.status !== 'Rejected' &&
+                      complaint.status !== 'Merged - Duplicate' && (
+                        <div
+                          className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-800"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            data-testid={`merge-master-btn-${complaint.id}`}
+                            className="h-7 text-xs gap-1 text-purple-700 border-purple-300 hover:bg-purple-50 dark:text-purple-300 dark:border-purple-800 dark:hover:bg-purple-950/40"
+                            onClick={async () => {
+                              setMergeTarget(complaint)
+                              setLoadingMasters(true)
+                              setNearbyMasters([])
+                              try {
+                                const matches = await findNearbyActiveMasterTickets(complaint, 100)
+                                setNearbyMasters(matches)
+                              } catch (err) {
+                                toast.error(err?.message || 'Failed to search nearby master tickets')
+                              } finally {
+                                setLoadingMasters(false)
+                              }
+                            }}
+                          >
+                            <GitMerge className="h-3 w-3" />
+                            Merge into Master Ticket
+                          </Button>
+                        </div>
+                      )}
                   </div>
                 </CardContent>
               </Card>
@@ -1076,6 +1125,103 @@ export function AdminReportsPage() {
         onSelectionChange={setSelectedIds}
         actorUid={user?.uid}
       />
+
+      <Dialog
+        open={Boolean(mergeTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setMergeTarget(null)
+            setNearbyMasters([])
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg" data-testid="merge-master-drawer">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <GitMerge className="h-5 w-5 text-purple-600" />
+              Merge into Master Ticket (within 100m)
+            </DialogTitle>
+            <DialogDescription>
+              Select an active master ticket within 100 meters to consolidate upvotes and link this duplicate ticket.
+            </DialogDescription>
+          </DialogHeader>
+
+          {mergeTarget && (
+            <div className="space-y-4">
+              <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 text-xs space-y-1">
+                <p className="font-mono font-semibold text-gray-500">
+                  Duplicate: {getDisplayId(mergeTarget)}
+                </p>
+                <p className="font-semibold text-gray-900 dark:text-white">
+                  {mergeTarget.title}
+                </p>
+              </div>
+
+              {loadingMasters ? (
+                <div className="flex items-center justify-center py-6 text-xs text-gray-500 gap-2">
+                  <LoaderCircle className="h-4 w-4 animate-spin" /> Searching active tickets within 100m...
+                </div>
+              ) : nearbyMasters.length === 0 ? (
+                <p className="text-xs text-gray-500 py-4 text-center">
+                  No active tickets found within 100 meters of this complaint.
+                </p>
+              ) : (
+                <div className="max-h-72 overflow-y-auto space-y-2.5">
+                  {nearbyMasters.map((master) => (
+                    <div
+                      key={master.id}
+                      className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-xs font-semibold text-purple-700 dark:text-purple-400">
+                            {getDisplayId(master)}
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {master.distanceMeters}m away
+                          </Badge>
+                          <Badge variant="secondary" className="text-[10px]">
+                            {master.status}
+                          </Badge>
+                        </div>
+                        <p className="text-xs font-medium text-gray-900 dark:text-gray-100 mt-1 truncate">
+                          {master.title}
+                        </p>
+                      </div>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={mergingId === master.id}
+                        onClick={async () => {
+                          setMergingId(master.id)
+                          try {
+                            const res = await mergeIntoMasterTicket({
+                              duplicateTicket: mergeTarget,
+                              masterTicket: master,
+                              actorUid: user?.uid,
+                            })
+                            toast.success(`Merged into master ticket ${res.masterTicketId}`)
+                            setMergeTarget(null)
+                            setNearbyMasters([])
+                          } catch (err) {
+                            toast.error(err?.message || 'Merge failed')
+                          } finally {
+                            setMergingId(null)
+                          }
+                        }}
+                        className="h-8 text-xs shrink-0 bg-purple-600 hover:bg-purple-700 text-white"
+                      >
+                        {mergingId === master.id ? 'Merging...' : 'Merge Here'}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
