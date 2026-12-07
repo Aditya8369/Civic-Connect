@@ -54,6 +54,9 @@ export function HomePage() {
             <Link to="/transparency" className="text-sm font-medium text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">
               Transparency Portal
             </Link>
+            <Link to="/analytics" className="text-sm font-medium text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">
+              Civic Heatmap
+            </Link>
           </nav>
           <div className="flex items-center gap-4">
             {user ? (

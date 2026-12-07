@@ -16,6 +16,7 @@ import { endorseComplaint, toggleUpvote } from '@/firebase/endorseComplaint'
 import { allocateComplaintId, getDisplayId } from '@/firebase/complaintId'
 import { addNotificationToBatch } from '@/firebase/notifications'
 import { addComplaintEventToBatch } from '@/firebase/complaintEvents'
+import { stageGlobalStatsCreate } from '@/firebase/globalStats'
 import {
   validateComplaintPhoto,
   uploadComplaintPhoto,
@@ -770,6 +771,7 @@ export function ReportPage() {
           }
 
           transaction.set(issueRef, issuePayload)
+          stageGlobalStatsCreate(transaction, issuePayload, db)
 
           addComplaintEventToBatch(transaction, issueRef.id, {
             actorUid: user.uid,
