@@ -13,6 +13,11 @@ const TransparencyPortalPage = lazy(() =>
   }))
 )
 const AuthPage = lazy(() => import('@/pages/auth/AuthPage').then((m) => ({ default: m.AuthPage })))
+const WorkerWorkOrderPage = lazy(() =>
+  import('@/pages/public/WorkerWorkOrderPage').then((m) => ({
+    default: m.WorkerWorkOrderPage,
+  }))
+)
 const DashboardPage = lazy(() => import('@/pages/citizen/DashboardPage').then((m) => ({ default: m.DashboardPage })))
 const ReportPage = lazy(() => import('@/pages/citizen/ReportPage').then((m) => ({ default: m.ReportPage })))
 const MyReportsPage = lazy(() => import('@/pages/citizen/MyReportsPage').then((m) => ({ default: m.MyReportsPage })))
@@ -45,6 +50,7 @@ export function AppRoutes() {
         <Route path="/transparency" element={<TransparencyPortalPage />} />
         <Route path="/transparency/widget" element={<TransparencyPortalPage embedMode={true} />} />
         <Route path="/auth" element={<AuthPage />} />
+        <Route path="/worker/:ticketId" element={<WorkerWorkOrderPage />} />
 
         <Route
           element={
