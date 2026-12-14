@@ -3,6 +3,7 @@ import { db } from './services'
 import { addNotificationToBatch } from './notifications'
 import { buildComplaintEvent, stageChainedComplaintEvent } from './complaintEvents'
 import { evaluateCandidateOfficer, DEFAULT_MAX_CAPACITY } from './officerDispatch'
+import { stageGlobalStatsTransition } from './globalStats'
 import {
   DEFAULT_SLA_POLICY,
   DEFAULT_SLA_POLICY_VERSION,
@@ -117,6 +118,17 @@ export function commitComplaintTransition(
     }
 
     transaction.update(ref, { ...changes, ...chainUpdates })
+    stageGlobalStatsTransition(
+      transaction,
+      {
+        prevStatus: complaint.status,
+        nextStatus,
+        category: complaint.category,
+        prevDepartment: complaint.department,
+        nextDepartment: changes.department || complaint.department,
+      },
+      db
+    )
 
     // Update officer workload atomically if applicable
     if (officerRef && officerData) {
@@ -599,6 +611,16 @@ export async function acceptComplaintResolution(
     updates.auditChainHeadHash = chained.auditChainHeadHash
 
     transaction.update(complaintRef, updates)
+    stageGlobalStatsTransition(
+      transaction,
+      {
+        prevStatus: complaint.status,
+        nextStatus: 'Resolved',
+        category: complaint.category,
+        prevDepartment: complaint.department,
+      },
+      firestoreDb
+    )
     decrementOfficerWorkloadIfNeeded(transaction, officerRef, officerData)
     stageConsolidatedResolutionNotifications(
       transaction,
@@ -800,6 +822,16 @@ export async function reviewComplaintDispute(
         adminUser.uid
       )
     }
+    stageGlobalStatsTransition(
+      transaction,
+      {
+        prevStatus: complaint.status,
+        nextStatus,
+        category: complaint.category,
+        prevDepartment: complaint.department,
+      },
+      firestoreDb
+    )
 
     if (complaint.reportedBy) {
       addNotificationToBatch(transaction, {

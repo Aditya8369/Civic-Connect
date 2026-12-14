@@ -12,6 +12,11 @@ const TransparencyPortalPage = lazy(() =>
     default: m.TransparencyPortalPage,
   }))
 )
+const CivicAnalyticsPage = lazy(() =>
+  import('@/pages/public/CivicAnalyticsPage').then((m) => ({
+    default: m.CivicAnalyticsPage,
+  }))
+)
 const AuthPage = lazy(() => import('@/pages/auth/AuthPage').then((m) => ({ default: m.AuthPage })))
 const DashboardPage = lazy(() => import('@/pages/citizen/DashboardPage').then((m) => ({ default: m.DashboardPage })))
 const ReportPage = lazy(() => import('@/pages/citizen/ReportPage').then((m) => ({ default: m.ReportPage })))
@@ -44,6 +49,7 @@ export function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/transparency" element={<TransparencyPortalPage />} />
         <Route path="/transparency/widget" element={<TransparencyPortalPage embedMode={true} />} />
+        <Route path="/analytics" element={<CivicAnalyticsPage />} />
         <Route path="/auth" element={<AuthPage />} />
 
         <Route
