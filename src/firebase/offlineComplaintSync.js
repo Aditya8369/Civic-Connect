@@ -275,6 +275,9 @@ export function syncOfflineComplaint(complaint, session, options = {}) {
           longitude: complaint.longitude ?? null,
           status: 'Pending',
           department: '',
+          slaDeadline: computeSlaDeadlineTimestamp(complaint.category, '', new Date()),
+          slaTargetHours: getSlaHoursForCategory(complaint.category),
+          isEscalated: false,
           severity: complaint.severity || 'Medium',
           priority: complaint.priority || complaint.severity || 'Medium',
           aiTriage: complaint.aiTriage ? {

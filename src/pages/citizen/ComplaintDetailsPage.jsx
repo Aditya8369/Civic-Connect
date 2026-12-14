@@ -737,6 +737,9 @@ export function ComplaintDetailsPage() {
         'Resolved',
         {
           status: 'Reopened',
+          isEscalated: true,
+          escalatedAt: serverTimestamp(),
+          escalationReason: 'Reopened after resolution',
           reopenReason: reason,
           reopenedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),

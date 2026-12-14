@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SlaBadge } from '@/components/common/SlaBadge'
+import { formatCompactSlaCountdown } from '@/config/slaRules'
 import { SlaEscalationBanner } from '@/components/admin/SlaEscalationBanner'
 import { DepartmentCsatWidget } from '@/components/admin/DepartmentCsatWidget'
 import { DepartmentScorecard } from '@/components/admin/DepartmentScorecard'
@@ -395,7 +396,14 @@ export function AdminReportsPage() {
     return matchesComplaintSearch(c, debouncedSearch, users[c.reportedBy])
   }
 
-  const filtered = complaints.filter((c) => matchesClientFilters(c, userCache))
+  const filtered = complaints
+    .filter((c) => matchesClientFilters(c, userCache))
+    .sort((a, b) => {
+      const aEsc = a.isEscalated ? 1 : 0
+      const bEsc = b.isEscalated ? 1 : 0
+      if (aEsc !== bEsc) return bEsc - aEsc
+      return 0
+    })
   const visibleComplaints = debouncedSearch
     ? filtered.slice(pageIndex * REPORTS_PAGE_SIZE, (pageIndex + 1) * REPORTS_PAGE_SIZE)
     : filtered
@@ -938,6 +946,28 @@ export function AdminReportsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                      {complaint.isEscalated && (
+                        <Badge
+                          variant="destructive"
+                          data-testid="escalated-badge"
+                          className="uppercase tracking-wider text-[10px] font-bold whitespace-nowrap"
+                        >
+                          Escalated
+                        </Badge>
+                      )}
+                      {(() => {
+                        const countdown = formatCompactSlaCountdown(complaint)
+                        if (!countdown) return null
+                        return (
+                          <Badge
+                            variant={countdown.overdue ? 'destructive' : 'warning'}
+                            data-testid="sla-countdown-badge"
+                            className="text-[11px] font-semibold whitespace-nowrap"
+                          >
+                            {countdown.text}
+                          </Badge>
+                        )
+                      })()}
                       <SlaBadge
                         complaint={complaint}
                         className="whitespace-nowrap"
