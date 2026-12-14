@@ -12,19 +12,14 @@ import { Footer } from '@/components/layout/Footer'
 
 function useSafeReducedMotion() {
   const [shouldReduceMotion, setShouldReduceMotion] = useState(false)
-
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-
     const query = window.matchMedia('(prefers-reduced-motion: reduce)')
     setShouldReduceMotion(Boolean(query.matches))
-
     const handleChange = (event) => setShouldReduceMotion(Boolean(event.matches))
     query.addEventListener?.('change', handleChange)
-
     return () => query.removeEventListener?.('change', handleChange)
   }, [])
-
   return shouldReduceMotion
 }
 

@@ -52,12 +52,9 @@ for (let index = 0; index < shards.length; index += 1) {
     ],
     {
       cwd: root,
-      // Vitest forks inherit NODE_OPTIONS; setting it here caps worker heaps too.
       env: {
         ...process.env,
-        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--max-old-space-size=3072']
-          .filter(Boolean)
-          .join(' '),
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--max-old-space-size=3072'].filter(Boolean).join(' '),
       },
       stdio: 'inherit',
     },

@@ -37,13 +37,15 @@ function primeNearbyDuplicate() {
   runtime.cursor = 0
   ReportPage()
 
-  // Locate the nearby issue list rather than depending on a fixed hook index.
+  // nearbyDuplicates is the only useState array on ReportPage. Locate it
+  // rather than depending on a brittle, hand-maintained hook index.
   const duplicateIndex = runtime.values.findIndex(Array.isArray)
   if (duplicateIndex < 0) throw new Error('Could not locate nearbyDuplicates state.')
 
   runtime.values[duplicateIndex] = [
     { id: 'report-1', title: 'Lamp', endorsedBy: [], endorsementCount: 0 },
   ]
+  // The drawer visibility state immediately follows nearbyDuplicates.
   runtime.values[duplicateIndex + 1] = true
   return duplicateIndex
 }
@@ -51,7 +53,7 @@ function primeNearbyDuplicate() {
 function button() {
   runtime.cursor = 0
   return nodes(ReportPage()).find(
-    (node) => node.props?.onClick && node.props['data-testid'] === 'support-btn-report-1'
+    (node) => node.props.onClick && node.props['data-testid'] === 'support-btn-report-1'
   )
 }
 

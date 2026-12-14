@@ -5,11 +5,8 @@ const DB_VERSION = 1
 const STORE_NAME = 'pending-complaints'
 
 function notifyQueueChanged() {
-  // IndexedDB queue helpers are also exercised in Node tests and SSR contexts.
-  // Queue persistence must not fail just because browser event dispatch is absent.
-  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
-    return
-  }
+  // Queue persistence must not fail in Node tests or server-rendered contexts.
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
 
   const EventConstructor = typeof Event === 'function' ? Event : window.Event
   if (typeof EventConstructor === 'function') {
