@@ -33,9 +33,28 @@ function text(element) {
   if (Array.isArray(element)) return element.map(text).join('')
   return typeof element === 'string' ? element : element?.props ? text(element.props.children) : ''
 }
+function primeNearbyDuplicate() {
+  runtime.cursor = 0
+  ReportPage()
+
+  // nearbyDuplicates is the only useState array on ReportPage. Locate it
+  // rather than depending on a brittle, hand-maintained hook index.
+  const duplicateIndex = runtime.values.findIndex(Array.isArray)
+  if (duplicateIndex < 0) throw new Error('Could not locate nearbyDuplicates state.')
+
+  runtime.values[duplicateIndex] = [
+    { id: 'report-1', title: 'Lamp', endorsedBy: [], endorsementCount: 0 },
+  ]
+  // The drawer visibility state immediately follows nearbyDuplicates.
+  runtime.values[duplicateIndex + 1] = true
+  return duplicateIndex
+}
+
 function button() {
   runtime.cursor = 0
-  return nodes(ReportPage()).find(node => node.props.onClick && text(node).includes('I also face this'))
+  return nodes(ReportPage()).find(
+    (node) => node.props.onClick && node.props['data-testid'] === 'support-btn-report-1'
+  )
 }
 
 beforeEach(() => {
@@ -44,12 +63,7 @@ beforeEach(() => {
 })
 
 it('prevents overlapping clicks and renders the committed count', async () => {
-  // Prime state dynamically so cooldown/rate-limiting additions don't shift index
-  runtime.cursor = 0
-  ReportPage() // populate default initial values
-  // Find index of nearbyDuplicates (defaults to [])
-  const dupIndex = runtime.values.findIndex(v => Array.isArray(v) && v.length === 0)
-  runtime.values[dupIndex] = [{ id: 'report-1', title: 'Lamp', endorsedBy: [], endorsementCount: 0 }]
+  const dupIndex = primeNearbyDuplicate()
 
   let finish
   endorseComplaint.mockReturnValue(new Promise(resolve => { finish = resolve }))
@@ -64,10 +78,7 @@ it('prevents overlapping clicks and renders the committed count', async () => {
 })
 
 it('shows already endorsed when the server has a newer endorsement', async () => {
-  runtime.cursor = 0
-  ReportPage()
-  const dupIndex = runtime.values.findIndex(v => Array.isArray(v) && v.length === 0)
-  runtime.values[dupIndex] = [{ id: 'report-1', title: 'Lamp', endorsedBy: [], endorsementCount: 0 }]
+  const dupIndex = primeNearbyDuplicate()
 
   endorseComplaint.mockResolvedValue({ added: false, endorsedBy: ['citizen-1'], endorsementCount: 1 })
   await button().props.onClick()
