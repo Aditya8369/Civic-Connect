@@ -638,3 +638,77 @@ export async function uploadDisputeAudio(
     uploadedAt: new Date().toISOString(),
   }
 }
+
+/**
+ * Compresses an image file client-side via <canvas> before uploading to Firebase Cloud Storage.
+ */
+export async function compressImageForWorker(file, { maxWidth = 1280, quality = 0.78 } = {}) {
+  if (!file || typeof document === 'undefined' || typeof Image === 'undefined') {
+    return file
+  }
+
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1
+        const width = Math.max(1, Math.round(img.width * scale))
+        const height = Math.max(1, Math.round(img.height * scale))
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          resolve(file)
+          return
+        }
+        ctx.drawImage(img, 0, 0, width, height)
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file)
+              return
+            }
+            const compressed = new File([blob], file.name || 'proof.jpg', {
+              type: 'image/jpeg',
+            })
+            resolve(compressed)
+          },
+          'image/jpeg',
+          quality
+        )
+      }
+      img.onerror = () => resolve(file)
+      img.src = reader.result
+    }
+    reader.onerror = () => resolve(file)
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * Compresses and uploads a worker before/after proof photo to Firebase Cloud Storage.
+ */
+export async function uploadWorkerProofImage(file, ticketId, stage = 'after', customStorage = storage) {
+  const validation = validateComplaintPhoto(file)
+  if (!validation.valid) {
+    throw new Error(validation.error)
+  }
+
+  const compressed = await compressImageForWorker(file)
+  const timestamp = Date.now()
+  const storagePath = `worker-proof/${ticketId}/${stage}-${timestamp}.jpg`
+  const storageRef = ref(customStorage, storagePath)
+  await uploadBytes(storageRef, compressed, { contentType: compressed.type || 'image/jpeg' })
+  const downloadUrl = await getDownloadURL(storageRef)
+
+  return {
+    downloadUrl,
+    path: storagePath,
+    stage,
+    size: compressed.size,
+    contentType: compressed.type || 'image/jpeg',
+    uploadedAt: new Date().toISOString(),
+  }
+}

@@ -1,5 +1,6 @@
 
 import { enqueueOfflineSubmission } from '@/utils/offlineSyncQueue'
+import { saveOfflineDraftWithIdb } from '@/utils/idbOfflineDrafts'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -11,11 +12,13 @@ import {
   collection, doc, getDocFromServer, runTransaction, serverTimestamp, query, where, getDocs,
 } from 'firebase/firestore'
 import { db, ensureAppCheckToken } from '@/firebase/services'
+import { computeSlaDeadlineTimestamp, getSlaHoursForCategory } from '@/config/slaRules'
 import { assertReportCooldownElapsed, writeReportRateLimit } from '@/firebase/reportRateLimit'
 import { endorseComplaint, toggleUpvote } from '@/firebase/endorseComplaint'
 import { allocateComplaintId, getDisplayId } from '@/firebase/complaintId'
 import { addNotificationToBatch } from '@/firebase/notifications'
 import { addComplaintEventToBatch } from '@/firebase/complaintEvents'
+import { stageGlobalStatsCreate } from '@/firebase/globalStats'
 import {
   validateComplaintPhoto,
   uploadComplaintPhoto,
@@ -315,31 +318,17 @@ export function ReportPage() {
         setAiTriageResult(triage)
         setTriageSeverity(triage.severity || 'Medium')
 
-        let populated = false
-        setCategory((prevCat) => {
-          if (!prevCat && triage.category) {
-            populated = true
-            return triage.category
-          }
-          return prevCat
-        })
-        setTitle((prevTitle) => {
-          if (!prevTitle?.trim() && triage.suggestedTitle) {
-            populated = true
-            return triage.suggestedTitle
-          }
-          return prevTitle
-        })
-        setDescription((prevDesc) => {
-          if (!prevDesc?.trim() && triage.suggestedDescription) {
-            populated = true
-            return triage.suggestedDescription
-          }
-          return prevDesc
-        })
-        if (populated) {
-          setAiAutoPopulated(true)
-        }
+        // React may defer functional state updaters until after this callback,
+        // so side effects must not be recorded from inside those updater functions.
+        const willPopulate =
+          (!category && Boolean(triage.category)) ||
+          (!title?.trim() && Boolean(triage.suggestedTitle)) ||
+          (!description?.trim() && Boolean(triage.suggestedDescription))
+
+        setCategory((prevCat) => prevCat || triage.category || prevCat)
+        setTitle((prevTitle) => prevTitle?.trim() ? prevTitle : (triage.suggestedTitle || prevTitle))
+        setDescription((prevDesc) => prevDesc?.trim() ? prevDesc : (triage.suggestedDescription || prevDesc))
+        if (willPopulate) setAiAutoPopulated(true)
       })
       .catch((err) => {
         console.error('AI triage failed:', err)
@@ -509,16 +498,21 @@ export function ReportPage() {
         prev.map((c) => c.id === complaint.id
           ? {
               ...c,
-              userUpvoted: true,
+              userUpvoted: upvoteResult?.upvoted !== false,
               userEndorsed: true,
               ...(upvoteResult?.upvotesCount !== undefined ? { upvotesCount: upvoteResult.upvotesCount } : {}),
               ...(upvoteResult?.upvoterUids !== undefined ? { upvoterUids: upvoteResult.upvoterUids } : {}),
-              ...(endorseResult?.endorsementCount !== undefined ? { endorsementCount: endorseResult.endorsementCount } : {}),
+              endorsementCount: endorseResult?.endorsementCount ?? c.endorsementCount,
+              endorsedBy: Array.from(new Set([...(c.endorsedBy || []), user.uid])),
             }
           : c)
       )
 
-      toast.success(t('endorsementRecorded'))
+      if (endorseResult?.added === false) {
+        toast.info(t('alreadyEndorsed'))
+      } else {
+        toast.success(t('endorsementRecorded'))
+      }
     } catch (err) {
       console.error('Failed to support/endorse complaint:', err)
       setNearbyDuplicates(prevSnapshot)
@@ -591,7 +585,7 @@ export function ReportPage() {
           }
         }
 
-        const queuedRecord = await enqueueOfflineSubmission({
+        const queuedRecord = await saveOfflineDraftWithIdb({
           title: cleanTitle,
           description: cleanDescription,
           category: cleanCategory,
@@ -623,6 +617,7 @@ export function ReportPage() {
           upvoterUids: [],
           mergedTicketIds: [],
         })
+        await enqueueOfflineSubmission(queuedRecord).catch(() => {})
 
         recordSubmissionTimestamp(user.uid, Date.now())
         setCooldownRemaining(COOLDOWN_SECONDS)
@@ -758,6 +753,9 @@ export function ReportPage() {
             upvotesCount: 0,
             upvoterUids: [],
             mergedTicketIds: [],
+            slaDeadline: computeSlaDeadlineTimestamp(cleanCategory, '', new Date()),
+            slaTargetHours: getSlaHoursForCategory(cleanCategory),
+            isEscalated: false,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           }
@@ -770,6 +768,7 @@ export function ReportPage() {
           }
 
           transaction.set(issueRef, issuePayload)
+          stageGlobalStatsCreate(transaction, issuePayload, db)
 
           addComplaintEventToBatch(transaction, issueRef.id, {
             actorUid: user.uid,
@@ -846,6 +845,7 @@ export function ReportPage() {
                 <Label htmlFor="title">{t('complaintTitle')} *</Label>
                 <Input
                   id="title"
+                  ref={titleInputRef}
                   placeholder={t('complaintTitlePlaceholder')}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}

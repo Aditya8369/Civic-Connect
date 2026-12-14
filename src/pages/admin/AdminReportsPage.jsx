@@ -10,6 +10,8 @@ import {
   GitMerge,
   LoaderCircle,
   Search,
+  Share2,
+  Wrench,
   X,
 } from 'lucide-react'
 import { doc, getDoc } from 'firebase/firestore'
@@ -31,6 +33,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  dispatchWorkerWithOtp,
+  buildWorkerPortalUrl,
+  buildWhatsAppShareUrl,
+} from '@/firebase/workerOtpDispatch'
 import {
   Dialog,
   DialogContent,
@@ -50,6 +65,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SlaBadge } from '@/components/common/SlaBadge'
+import { formatCompactSlaCountdown } from '@/config/slaRules'
 import { SlaEscalationBanner } from '@/components/admin/SlaEscalationBanner'
 import { DepartmentCsatWidget } from '@/components/admin/DepartmentCsatWidget'
 import { DepartmentScorecard } from '@/components/admin/DepartmentScorecard'
@@ -188,10 +204,11 @@ export function AdminReportsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [showSuggestions, setShowSuggestions] = useState(false)
-  const [mergeTarget, setMergeTarget] = useState(null)
-  const [nearbyMasters, setNearbyMasters] = useState([])
-  const [loadingMasters, setLoadingMasters] = useState(false)
-  const [mergingId, setMergingId] = useState(null)
+  const [dispatchTarget, setDispatchTarget] = useState(null)
+  const [workerName, setWorkerName] = useState('')
+  const [workerPhone, setWorkerPhone] = useState('')
+  const [dispatchingWorker, setDispatchingWorker] = useState(false)
+  const [dispatchResult, setDispatchResult] = useState(null)
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -411,7 +428,14 @@ export function AdminReportsPage() {
     return matchesComplaintSearch(c, debouncedSearch, users[c.reportedBy])
   }
 
-  const filtered = complaints.filter((c) => matchesClientFilters(c, userCache))
+  const filtered = complaints
+    .filter((c) => matchesClientFilters(c, userCache))
+    .sort((a, b) => {
+      const aEsc = a.isEscalated ? 1 : 0
+      const bEsc = b.isEscalated ? 1 : 0
+      if (aEsc !== bEsc) return bEsc - aEsc
+      return 0
+    })
   const visibleComplaints = debouncedSearch
     ? filtered.slice(pageIndex * REPORTS_PAGE_SIZE, (pageIndex + 1) * REPORTS_PAGE_SIZE)
     : filtered
@@ -954,6 +978,28 @@ export function AdminReportsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                      {complaint.isEscalated && (
+                        <Badge
+                          variant="destructive"
+                          data-testid="escalated-badge"
+                          className="uppercase tracking-wider text-[10px] font-bold whitespace-nowrap"
+                        >
+                          Escalated
+                        </Badge>
+                      )}
+                      {(() => {
+                        const countdown = formatCompactSlaCountdown(complaint)
+                        if (!countdown) return null
+                        return (
+                          <Badge
+                            variant={countdown.overdue ? 'destructive' : 'warning'}
+                            data-testid="sla-countdown-badge"
+                            className="text-[11px] font-semibold whitespace-nowrap"
+                          >
+                            {countdown.text}
+                          </Badge>
+                        )
+                      })()}
                       <SlaBadge
                         complaint={complaint}
                         className="whitespace-nowrap"
@@ -1042,38 +1088,77 @@ export function AdminReportsPage() {
                       {formatDate(complaint.createdAt, language) || '-'}
                     </p>
 
-                    {complaint.status !== 'Resolved' &&
-                      complaint.status !== 'Rejected' &&
-                      complaint.status !== 'Merged - Duplicate' && (
-                        <div
-                          className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-800"
-                          onClick={(e) => e.stopPropagation()}
+                    {complaint.status !== 'Resolved' && complaint.status !== 'Rejected' && (
+                      <div
+                        className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-800"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid={`dispatch-worker-btn-${complaint.id}`}
+                          className="h-7 text-xs gap-1"
+                          onClick={() => {
+                            setDispatchTarget(complaint)
+                            setWorkerName(complaint.assignedWorker?.name || '')
+                            setWorkerPhone(complaint.assignedWorker?.phone || '')
+                            setDispatchResult(
+                              complaint.workOrderToken
+                                ? {
+                                    workOrderToken: complaint.workOrderToken,
+                                    completionOtp: complaint.completionOtp,
+                                    workOrderUrl: buildWorkerPortalUrl({
+                                      ticketId: complaint.id,
+                                      workOrderToken: complaint.workOrderToken,
+                                    }),
+                                    whatsappUrl: buildWhatsAppShareUrl({
+                                      phone: complaint.assignedWorker?.phone || '',
+                                      complaintId: getDisplayId(complaint),
+                                      title: complaint.title,
+                                      address: complaint.address,
+                                      workOrderUrl: buildWorkerPortalUrl({
+                                        ticketId: complaint.id,
+                                        workOrderToken: complaint.workOrderToken,
+                                      }),
+                                    }),
+                                  }
+                                : null
+                            )
+                          }}
                         >
+                          <Wrench className="h-3 w-3" />
+                          {complaint.workOrderToken ? 'Work Order' : 'Dispatch Worker'}
+                        </Button>
+
+                        {complaint.workOrderToken && (
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline"
-                            data-testid={`merge-master-btn-${complaint.id}`}
-                            className="h-7 text-xs gap-1 text-purple-700 border-purple-300 hover:bg-purple-50 dark:text-purple-300 dark:border-purple-800 dark:hover:bg-purple-950/40"
-                            onClick={async () => {
-                              setMergeTarget(complaint)
-                              setLoadingMasters(true)
-                              setNearbyMasters([])
-                              try {
-                                const matches = await findNearbyActiveMasterTickets(complaint, 100)
-                                setNearbyMasters(matches)
-                              } catch (err) {
-                                toast.error(err?.message || 'Failed to search nearby master tickets')
-                              } finally {
-                                setLoadingMasters(false)
-                              }
-                            }}
+                            variant="default"
+                            className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            asChild
                           >
-                            <GitMerge className="h-3 w-3" />
-                            Merge into Master Ticket
+                            <a
+                              href={buildWhatsAppShareUrl({
+                                phone: complaint.assignedWorker?.phone || '',
+                                complaintId: getDisplayId(complaint),
+                                title: complaint.title,
+                                address: complaint.address,
+                                workOrderUrl: buildWorkerPortalUrl({
+                                  ticketId: complaint.id,
+                                  workOrderToken: complaint.workOrderToken,
+                                }),
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <Share2 className="h-3 w-3" /> Share via WhatsApp
+                            </a>
                           </Button>
-                        </div>
-                      )}
+                        )}
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -1127,95 +1212,114 @@ export function AdminReportsPage() {
       />
 
       <Dialog
-        open={Boolean(mergeTarget)}
+        open={Boolean(dispatchTarget)}
         onOpenChange={(open) => {
           if (!open) {
-            setMergeTarget(null)
-            setNearbyMasters([])
+            setDispatchTarget(null)
+            setDispatchResult(null)
           }
         }}
       >
-        <DialogContent className="max-w-lg" data-testid="merge-master-drawer">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <GitMerge className="h-5 w-5 text-purple-600" />
-              Merge into Master Ticket (within 100m)
-            </DialogTitle>
+            <DialogTitle>Dispatch Field Worker &amp; Generate OTP</DialogTitle>
             <DialogDescription>
-              Select an active master ticket within 100 meters to consolidate upvotes and link this duplicate ticket.
+              Generates a tokenized mobile work-order link and 4-digit completion OTP for on-site verification.
             </DialogDescription>
           </DialogHeader>
 
-          {mergeTarget && (
+          {dispatchTarget && (
             <div className="space-y-4">
               <div className="rounded-lg bg-gray-50 dark:bg-gray-900 p-3 text-xs space-y-1">
                 <p className="font-mono font-semibold text-gray-500">
-                  Duplicate: {getDisplayId(mergeTarget)}
+                  {getDisplayId(dispatchTarget)}
                 </p>
                 <p className="font-semibold text-gray-900 dark:text-white">
-                  {mergeTarget.title}
+                  {dispatchTarget.title}
                 </p>
               </div>
 
-              {loadingMasters ? (
-                <div className="flex items-center justify-center py-6 text-xs text-gray-500 gap-2">
-                  <LoaderCircle className="h-4 w-4 animate-spin" /> Searching active tickets within 100m...
-                </div>
-              ) : nearbyMasters.length === 0 ? (
-                <p className="text-xs text-gray-500 py-4 text-center">
-                  No active tickets found within 100 meters of this complaint.
-                </p>
-              ) : (
-                <div className="max-h-72 overflow-y-auto space-y-2.5">
-                  {nearbyMasters.map((master) => (
-                    <div
-                      key={master.id}
-                      className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-xs font-semibold text-purple-700 dark:text-purple-400">
-                            {getDisplayId(master)}
-                          </span>
-                          <Badge variant="outline" className="text-[10px]">
-                            {master.distanceMeters}m away
-                          </Badge>
-                          <Badge variant="secondary" className="text-[10px]">
-                            {master.status}
-                          </Badge>
-                        </div>
-                        <p className="text-xs font-medium text-gray-900 dark:text-gray-100 mt-1 truncate">
-                          {master.title}
-                        </p>
-                      </div>
+              <div className="space-y-2">
+                <Label htmlFor="dispatch-worker-name" className="text-xs">
+                  Technician Name
+                </Label>
+                <Input
+                  id="dispatch-worker-name"
+                  value={workerName}
+                  onChange={(e) => setWorkerName(e.target.value)}
+                  placeholder="e.g. Rajesh Kumar"
+                />
+              </div>
 
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={mergingId === master.id}
-                        onClick={async () => {
-                          setMergingId(master.id)
-                          try {
-                            const res = await mergeIntoMasterTicket({
-                              duplicateTicket: mergeTarget,
-                              masterTicket: master,
-                              actorUid: user?.uid,
-                            })
-                            toast.success(`Merged into master ticket ${res.masterTicketId}`)
-                            setMergeTarget(null)
-                            setNearbyMasters([])
-                          } catch (err) {
-                            toast.error(err?.message || 'Merge failed')
-                          } finally {
-                            setMergingId(null)
-                          }
-                        }}
-                        className="h-8 text-xs shrink-0 bg-purple-600 hover:bg-purple-700 text-white"
-                      >
-                        {mergingId === master.id ? 'Merging...' : 'Merge Here'}
-                      </Button>
-                    </div>
-                  ))}
+              <div className="space-y-2">
+                <Label htmlFor="dispatch-worker-phone" className="text-xs">
+                  Technician WhatsApp Phone (10-digit or +91...)
+                </Label>
+                <Input
+                  id="dispatch-worker-phone"
+                  value={workerPhone}
+                  onChange={(e) => setWorkerPhone(e.target.value)}
+                  placeholder="e.g. 9876543210"
+                />
+              </div>
+
+              <Button
+                type="button"
+                disabled={dispatchingWorker}
+                className="w-full"
+                onClick={async () => {
+                  if (!workerName.trim() || !workerPhone.trim()) {
+                    toast.error('Please enter both worker name and phone number.')
+                    return
+                  }
+                  setDispatchingWorker(true)
+                  try {
+                    const res = await dispatchWorkerWithOtp({
+                      ticketId: dispatchTarget.id,
+                      workerName,
+                      workerPhone,
+                      adminUid: user?.uid,
+                    })
+                    setDispatchResult(res)
+                    toast.success(`Work Order dispatched! OTP: ${res.completionOtp}`)
+                  } catch (err) {
+                    toast.error(err?.message || 'Failed to dispatch worker')
+                  } finally {
+                    setDispatchingWorker(false)
+                  }
+                }}
+              >
+                {dispatchingWorker ? 'Generating...' : 'Generate Work Order & OTP'}
+              </Button>
+
+              {dispatchResult && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30 p-3 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                      Citizen Completion OTP:
+                    </span>
+                    <span className="font-mono text-base font-bold tracking-widest text-emerald-700 dark:text-emerald-300">
+                      {dispatchResult.completionOtp}
+                    </span>
+                  </div>
+                  <p className="break-all font-mono text-[11px] text-gray-600 dark:text-gray-300">
+                    {dispatchResult.workOrderUrl}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                    asChild
+                  >
+                    <a
+                      href={dispatchResult.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="share-whatsapp-link"
+                    >
+                      <Share2 className="h-3.5 w-3.5" /> Share via WhatsApp
+                    </a>
+                  </Button>
                 </div>
               )}
             </div>

@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion, useReducedMotion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import {
   Flag, FileText, Building2, CheckCircle2, ArrowRight,
   Landmark, MapPin, HeartHandshake,
@@ -8,6 +9,19 @@ import {
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
 import { Footer } from '@/components/layout/Footer'
+
+function useSafeReducedMotion() {
+  const [shouldReduceMotion, setShouldReduceMotion] = useState(false)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    setShouldReduceMotion(Boolean(query.matches))
+    const handleChange = (event) => setShouldReduceMotion(Boolean(event.matches))
+    query.addEventListener?.('change', handleChange)
+    return () => query.removeEventListener?.('change', handleChange)
+  }, [])
+  return shouldReduceMotion
+}
 
 const steps = [
   {
@@ -35,7 +49,7 @@ const steps = [
 
 export function HomePage() {
   const { user } = useAuth()
-  const shouldReduceMotion = useReducedMotion()
+  const shouldReduceMotion = useSafeReducedMotion()
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950">
@@ -53,6 +67,9 @@ export function HomePage() {
             </a>
             <Link to="/transparency" className="text-sm font-medium text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">
               Transparency Portal
+            </Link>
+            <Link to="/analytics" className="text-sm font-medium text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors">
+              Civic Heatmap
             </Link>
           </nav>
           <div className="flex items-center gap-4">
