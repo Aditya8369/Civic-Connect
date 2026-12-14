@@ -326,11 +326,12 @@ for (const action of actions) {
       title: action.title, type: 'status_update', issueId: ui.original.complaintId,
       recipientUid: action.label === 'reopening' ? null : 'citizen-1',
       recipientRole: action.label === 'reopening' ? 'admin' : 'citizen',
-      senderUid: 'citizen-1',
-      read: false, createdAt: 'server-time', message: expect.stringContaining(
-        action.label === 'progression' ? 'Resolved' : 'Needs follow-up',
+      read: false,
+      createdAt: 'server-time',
+      message: expect.stringContaining(
+        action.label === 'progression' ? action.to : 'Needs follow-up',
       ),
-    }])
+    })])
     expect(toast.success).toHaveBeenCalledOnce()
     if (action.reason) expect(dialog(ui.instance.render(), action)).toBeUndefined()
   })

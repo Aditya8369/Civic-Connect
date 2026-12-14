@@ -13,6 +13,7 @@ import { getWardById } from '@/utils/wardBoundaries'
 import { resolveJurisdictionRouting } from './wardRouting'
 import { applyOptimisticMutation, generateIdempotencyKey } from '@/utils/offlineConcurrency'
 
+
 export function normalizePhotoFile(complaint) {
   const photo = complaint?.photoFile || complaint?.photoBlob
   if (!photo) return null
