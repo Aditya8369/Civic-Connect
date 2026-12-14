@@ -1,5 +1,6 @@
 
 import { enqueueOfflineSubmission } from '@/utils/offlineSyncQueue'
+import { saveOfflineDraftWithIdb } from '@/utils/idbOfflineDrafts'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -584,7 +585,7 @@ export function ReportPage() {
           }
         }
 
-        const queuedRecord = await enqueueOfflineSubmission({
+        const queuedRecord = await saveOfflineDraftWithIdb({
           title: cleanTitle,
           description: cleanDescription,
           category: cleanCategory,
@@ -616,6 +617,7 @@ export function ReportPage() {
           upvoterUids: [],
           mergedTicketIds: [],
         })
+        await enqueueOfflineSubmission(queuedRecord).catch(() => {})
 
         recordSubmissionTimestamp(user.uid, Date.now())
         setCooldownRemaining(COOLDOWN_SECONDS)
