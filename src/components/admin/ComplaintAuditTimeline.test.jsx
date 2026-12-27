@@ -402,4 +402,26 @@ describe('ComplaintAuditTimeline', () => {
     expect(legacyBadge).not.toBeNull()
     expect(legacyBadge.textContent).toContain('Legacy / Unchained')
   })
+
+  it('renders semantic ordered list and list items with hidden decorative icons', async () => {
+    await act(async () => {
+      renderComponent(
+        <ComplaintAuditTimeline
+          complaint={{ id: 'c-sem', reportedBy: 'citizen-1' }}
+          events={[
+            { id: 'e1', action: 'Complaint submitted', actorUid: 'citizen-1', timestamp: 1000 },
+            { id: 'e2', action: 'Status changed', previousStatus: 'Pending', newStatus: 'In Progress', timestamp: 2000 },
+          ]}
+        />
+      )
+    })
+
+    const list = container.querySelector('ol[aria-label="Complaint audit timeline"]')
+    expect(list).not.toBeNull()
+    const items = list.querySelectorAll('li')
+    expect(items).toHaveLength(2)
+    expect(items[0].textContent).toContain('Citizen (Reporter)')
+    expect(items[1].textContent).toContain('System / Unspecified Actor')
+    expect(list.querySelectorAll('svg[aria-hidden="true"]').length).toBeGreaterThanOrEqual(2)
+  })
 })

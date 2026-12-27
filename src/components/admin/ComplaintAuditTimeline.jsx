@@ -268,8 +268,8 @@ export function ComplaintAuditTimeline({
           </p>
         ) : (
           <div className="relative ml-2">
-            <div className="absolute left-[7px] top-2 bottom-2 w-0.5 bg-gray-200 dark:bg-gray-800" />
-            <div className="space-y-6">
+            <div className="absolute left-[7px] top-2 bottom-2 w-0.5 bg-gray-200 dark:bg-gray-800" aria-hidden="true" />
+            <ol aria-label="Complaint audit timeline" className="space-y-6">
               {displayItems.map((item, index) => {
                 const IconComponent = ACTION_ICONS[item.action] || Clock
                 const formattedDate = formatEventDate(item.timestamp)
@@ -296,7 +296,7 @@ export function ComplaintAuditTimeline({
                   item.previousStatus !== item.newStatus
 
                 return (
-                  <motion.div
+                  <motion.li
                     key={item.id}
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
@@ -310,7 +310,7 @@ export function ComplaintAuditTimeline({
                           : 'border-primary-600 bg-primary-50 dark:border-primary-400 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400'
                       }`}
                     >
-                      <IconComponent className="h-2.5 w-2.5" />
+                      <IconComponent className="h-2.5 w-2.5" aria-hidden="true" />
                     </div>
 
                     <div className="flex-1 min-w-0 pb-1">
@@ -338,9 +338,9 @@ export function ComplaintAuditTimeline({
                       {/* Actor attribution line */}
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
                         {isReporter ? (
-                          <ShieldCheck className="h-3.5 w-3.5 text-blue-500 dark:text-blue-400 shrink-0" />
+                          <ShieldCheck className="h-3.5 w-3.5 text-blue-500 dark:text-blue-400 shrink-0" aria-hidden="true" />
                         ) : (
-                          <User className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                          <User className="h-3.5 w-3.5 text-gray-400 shrink-0" aria-hidden="true" />
                         )}
                         <span className="font-medium">{actorName}</span>
                         {actorRole && (
@@ -357,7 +357,7 @@ export function ComplaintAuditTimeline({
                       {showTransition && (
                         <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-primary-600 dark:text-primary-400">
                           <span>{item.previousStatus}</span>
-                          <ArrowRight className="h-3 w-3" />
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
                           <span>{item.newStatus}</span>
                         </div>
                       )}
@@ -369,10 +369,10 @@ export function ComplaintAuditTimeline({
                         </p>
                       )}
                     </div>
-                  </motion.div>
+                  </motion.li>
                 )
               })}
-            </div>
+            </ol>
           </div>
         )}
       </CardContent>
