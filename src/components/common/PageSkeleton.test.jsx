@@ -21,6 +21,7 @@ describe('PageSkeleton', () => {
     const html = renderPageSkeleton()
 
     expect(html).toContain('role="status"')
+    expect(html).toContain('aria-busy="true"')
     expect(html).toContain('aria-label="Loading page content"')
   })
 
