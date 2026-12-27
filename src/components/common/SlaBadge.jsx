@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Clock, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -33,23 +33,27 @@ export function SlaBadge({ complaint, className, showIcon = true }) {
     return () => clearInterval(interval)
   }, [complaint])
 
-  const status = computeSlaStatus(complaint, now, undefined, language)
+  const status = useMemo(
+    () => computeSlaStatus(complaint, now, undefined, language),
+    [complaint, now, language]
+  )
+
+  const tooltip = useMemo(() => {
+    if (!status?.targetDate) return undefined
+    return `${t('slaTarget')}: ${status.targetDate.toLocaleString(
+      language === 'hi' ? 'hi-IN' : 'en-US',
+      {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      }
+    )}`
+  }, [status, language, t])
 
   if (!status || !status.isValid || !status.badgeText) {
     return null
   }
-
-  const tooltip = status.targetDate
-    ? `${t('slaTarget')}: ${status.targetDate.toLocaleString(
-        language === 'hi' ? 'hi-IN' : 'en-US',
-        {
-          month: 'short',
-          day: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        }
-      )}`
-    : undefined
 
   if (status.isBreached) {
     return (

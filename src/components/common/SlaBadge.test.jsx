@@ -1,5 +1,5 @@
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LanguageProvider } from '@/contexts/LanguageContext'
 import { SlaBadge, SlaCountdown } from './SlaBadge'
@@ -114,6 +114,63 @@ describe('SlaBadge', () => {
       )
     ).toBe('')
   })
+
+  it('memoizes computeSlaStatus across unrelated rerenders with same complaint reference', async () => {
+    const slaUtils = await import('@/utils/sla')
+    const spy = vi.spyOn(slaUtils, 'computeSlaStatus')
+
+    const { act } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const complaint = {
+      id: 'c-memo',
+      status: 'Pending',
+      category: 'Water Leakage',
+      createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+    }
+
+    try {
+      await act(async () => {
+        root.render(
+          <LanguageProvider>
+            <SlaBadge complaint={complaint} className="first" />
+          </LanguageProvider>
+        )
+      })
+      const callsAfterMount = spy.mock.calls.length
+      expect(callsAfterMount).toBe(1)
+
+      await act(async () => {
+        root.render(
+          <LanguageProvider>
+            <SlaBadge complaint={complaint} className="second" />
+          </LanguageProvider>
+        )
+      })
+      expect(spy.mock.calls.length).toBe(callsAfterMount)
+
+      const updatedComplaint = { ...complaint, status: 'Resolved', resolvedAt: new Date() }
+      await act(async () => {
+        root.render(
+          <LanguageProvider>
+            <SlaBadge complaint={updatedComplaint} className="second" />
+          </LanguageProvider>
+        )
+      })
+      expect(spy.mock.calls.length).toBe(callsAfterMount + 1)
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+      spy.mockRestore()
+    }
+  })
 })
 
 describe('SlaCountdown', () => {
@@ -199,5 +256,62 @@ describe('SlaCountdown', () => {
         <SlaCountdown complaint={null} />
       )
     ).toBe('')
+  })
+
+  it('memoizes computeSlaStatus across unrelated rerenders with same complaint reference', async () => {
+    const slaUtils = await import('@/utils/sla')
+    const spy = vi.spyOn(slaUtils, 'computeSlaStatus')
+
+    const { act } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    const complaint = {
+      id: 'c-memo',
+      status: 'Pending',
+      category: 'Water Leakage',
+      createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+    }
+
+    try {
+      await act(async () => {
+        root.render(
+          <LanguageProvider>
+            <SlaBadge complaint={complaint} className="first" />
+          </LanguageProvider>
+        )
+      })
+      const callsAfterMount = spy.mock.calls.length
+      expect(callsAfterMount).toBe(1)
+
+      await act(async () => {
+        root.render(
+          <LanguageProvider>
+            <SlaBadge complaint={complaint} className="second" />
+          </LanguageProvider>
+        )
+      })
+      expect(spy.mock.calls.length).toBe(callsAfterMount)
+
+      const updatedComplaint = { ...complaint, status: 'Resolved', resolvedAt: new Date() }
+      await act(async () => {
+        root.render(
+          <LanguageProvider>
+            <SlaBadge complaint={updatedComplaint} className="second" />
+          </LanguageProvider>
+        )
+      })
+      expect(spy.mock.calls.length).toBe(callsAfterMount + 1)
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+      spy.mockRestore()
+    }
   })
 })
