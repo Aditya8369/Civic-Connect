@@ -32,6 +32,20 @@ const actionClass = 'w-fit max-w-full rounded py-1.5 text-left text-sm hover:tex
 const groupClass = 'flex flex-col items-start'
 const headingClass = 'mb-2 text-base font-semibold text-white'
 
+const QUICK_LINK_SERVICES = [
+  { to: '/report', label: 'footerFileGrievance' },
+  { to: '/my-reports', label: 'footerTrackComplaint' },
+  { to: '/dashboard', label: 'footerCitizenDashboard' },
+  { to: '/notifications', label: 'footerCitizenNotifications' },
+  { to: '/profile', label: 'footerCitizenProfile' },
+]
+
+const OFFICE_HOUR_DAYS = [
+  ['weekdays', 'footerWeekdays'],
+  ['saturday', 'footerSaturday'],
+  ['sunday', 'footerSundayHolidays'],
+]
+
 function DetailDialog({ label, children }) {
   return (
     <Dialog>
@@ -56,13 +70,6 @@ export function Footer({
   const { t } = useLanguage()
 
   const hasWards = Array.isArray(wards) && wards.length > 0
-  const services = [
-    { to: '/report', label: 'footerFileGrievance' },
-    { to: '/my-reports', label: 'footerTrackComplaint' },
-    { to: '/dashboard', label: 'footerCitizenDashboard' },
-    { to: '/notifications', label: 'footerCitizenNotifications' },
-    { to: '/profile', label: 'footerCitizenProfile' },
-  ]
 
   return (
     <footer
@@ -92,7 +99,7 @@ export function Footer({
 
           <nav aria-label={t('footerQuickLinks')} className={groupClass}>
             <h3 className={headingClass}>{t('footerQuickLinks')}</h3>
-            {services.map(({ to, label }) => (
+            {QUICK_LINK_SERVICES.map(({ to, label }) => (
               <Link key={to} to={to} className={actionClass}>{t(label)}</Link>
             ))}
           </nav>
@@ -112,11 +119,7 @@ export function Footer({
                   </DialogDescription>
                 </DialogHeader>
                 <dl className="mt-4 space-y-3 text-sm">
-                  {[
-                    ['weekdays', 'footerWeekdays'],
-                    ['saturday', 'footerSaturday'],
-                    ['sunday', 'footerSundayHolidays'],
-                  ].map(([day, label]) => (
+                  {OFFICE_HOUR_DAYS.map(([day, label]) => (
                     <div key={day}>
                       <dt className="font-semibold">{t(label)}</dt>
                       <dd>{officeHours[day + 'Key'] ? t(officeHours[day + 'Key']) : officeHours[day]}</dd>

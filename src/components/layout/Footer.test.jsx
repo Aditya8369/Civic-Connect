@@ -341,4 +341,29 @@ describe('BackToTop Component', () => {
     expect(button.getAttribute('aria-label')).toBe('Back to top')
     expect(button.getAttribute('title')).toBe('Back to top')
   })
+
+  it('renders semantic footer and distinct navigation landmarks with quick links', () => {
+    act(() => {
+      root.render(
+        <MemoryRouter>
+          <LanguageProvider>
+            <Footer />
+          </LanguageProvider>
+        </MemoryRouter>
+      )
+    })
+
+    const footer = container.querySelector('footer[aria-label="Municipal Portal Footer"]')
+    expect(footer).not.toBeNull()
+
+    const navs = Array.from(footer.querySelectorAll('nav'))
+    expect(navs.length).toBeGreaterThanOrEqual(2)
+    const navLabels = navs.map((nav) => nav.getAttribute('aria-label'))
+    expect(new Set(navLabels).size).toBe(navLabels.length)
+
+    const hrefs = Array.from(footer.querySelectorAll('a')).map((a) => a.getAttribute('href'))
+    expect(hrefs).toEqual(
+      expect.arrayContaining(['/report', '/my-reports', '/dashboard', '/notifications', '/profile', '/help'])
+    )
+  })
 })
