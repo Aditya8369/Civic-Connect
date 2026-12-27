@@ -5,6 +5,18 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { useLanguage } from '@/contexts/LanguageContext'
 
+const TOP_RANK_LABELS = {
+  1: 'Rank 1 — First place',
+  2: 'Rank 2 — Second place',
+  3: 'Rank 3 — Third place',
+}
+
+function getRankAriaLabel(rank) {
+  if (TOP_RANK_LABELS[rank]) return TOP_RANK_LABELS[rank]
+  if (rank != null && rank !== '') return `Rank ${rank}`
+  return 'Rank unknown'
+}
+
 export function CivicChampionLeaderboardCard({
   leaderboard = [],
   currentUserRank = null,
@@ -93,11 +105,19 @@ export function CivicChampionLeaderboardCard({
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center font-bold text-sm">
                       {participant.medal ? (
-                        <span className="text-xl" title={`${t('rank')} ${participant.rank}`}>
-                          {participant.medal}
+                        <span
+                          role="img"
+                          aria-label={getRankAriaLabel(participant.rank)}
+                          className="text-xl"
+                          title={getRankAriaLabel(participant.rank)}
+                        >
+                          <span aria-hidden="true">{participant.medal}</span>
                         </span>
                       ) : (
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs font-semibold">
+                        <span
+                          aria-label={getRankAriaLabel(participant.rank)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-xs font-semibold"
+                        >
                           #{participant.rank}
                         </span>
                       )}

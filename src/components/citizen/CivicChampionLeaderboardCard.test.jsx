@@ -138,4 +138,30 @@ describe('CivicChampionLeaderboardCard Component', () => {
     expect(html).toContain('Rank #9')
     expect(html).toContain('120 pts')
   })
+
+  it('adds descriptive aria-label and hides decorative medals for top 3 ranks', () => {
+    const html = renderComponent({
+      leaderboard: mockLeaderboard,
+      monthName: 'November 2026',
+    })
+
+    expect(html).toContain('aria-label="Rank 1 — First place"')
+    expect(html).toContain('aria-label="Rank 2 — Second place"')
+    expect(html).toContain('aria-label="Rank 3 — Third place"')
+    expect(html).toContain('<span aria-hidden="true">🥇</span>')
+    expect(html).toContain('<span aria-hidden="true">🥈</span>')
+    expect(html).toContain('<span aria-hidden="true">🥉</span>')
+  })
+
+  it('handles non-podium and missing ranks safely with accessible labels', () => {
+    const html = renderComponent({
+      leaderboard: [
+        { uid: 'u4', name: 'Fourth', monthlyScore: 100, rank: 4, medal: null },
+        { uid: 'u5', name: 'Unknown', monthlyScore: 50, rank: null, medal: null },
+      ],
+    })
+
+    expect(html).toContain('aria-label="Rank 4"')
+    expect(html).toContain('aria-label="Rank unknown"')
+  })
 })
