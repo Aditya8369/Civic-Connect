@@ -25,7 +25,7 @@ jobs:
               return;
             }
 
-            // 1. Always add "wocs" + copy level 1/2/3 from linked issue (Fixes #123, Closes #123, etc.)
+            // 1. Always add "wocs" + copy level 1/2/3 from linked issue (Fixes #123, Closes #123, Related to #123, etc.)
             const labelsToAdd = new Set(['wocs']);
             const body = pr.body || '';
             const match = body.match(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i);
