@@ -191,6 +191,7 @@ export function EmptyState({
   action,
   variant = 'default',
   illustration,
+  icon: IconComponent,
   className = '',
   actionVariant = 'default',
 }) {
@@ -201,6 +202,16 @@ export function EmptyState({
 
   const renderIllustration = () => {
     if (illustration) return illustration
+    if (typeof IconComponent === 'function') {
+      return (
+        <div
+          className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-primary-50 text-primary-600 dark:bg-primary-950/40 dark:text-primary-400"
+          aria-hidden="true"
+        >
+          <IconComponent className="h-8 w-8" aria-hidden="true" />
+        </div>
+      )
+    }
 
     const commonClass =
       'h-40 w-40 sm:h-48 sm:w-48 mb-6 drop-shadow-sm select-none'
@@ -245,9 +256,10 @@ export function EmptyState({
           action
         ) : displayActionLabel && onAction ? (
           <Button
+            type="button"
             onClick={onAction}
             variant={actionVariant}
-            className="gap-2 shadow-sm"
+            className="gap-2 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
           >
             {displayActionLabel}
           </Button>

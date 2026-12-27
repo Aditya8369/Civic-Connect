@@ -178,4 +178,37 @@ describe('EmptyState Component', () => {
       'aria-label="Accessible Empty Heading"'
     )
   })
+
+  it('renders configurable icon with aria-hidden="true" and falls back safely when invalid', () => {
+    function CustomIcon({ className }) {
+      return <svg data-testid="custom-empty-icon" className={className} />
+    }
+
+    const withIcon = renderWithLanguage(
+      <EmptyState heading="Custom Icon" icon={CustomIcon} />
+    )
+    expect(withIcon).toContain('data-testid="custom-empty-icon"')
+    expect(withIcon).toContain('aria-hidden="true"')
+
+    const withInvalidIcon = renderWithLanguage(
+      <EmptyState heading="Fallback Icon" icon="invalid-icon" />
+    )
+    expect(withInvalidIcon).toContain('<svg')
+    expect(withInvalidIcon).toContain('aria-hidden="true"')
+  })
+
+  it('renders CTA button with type="button" and focus-visible ring classes', () => {
+    const html = renderWithLanguage(
+      <EmptyState
+        heading="No Reports"
+        actionLabel="Create Report"
+        onAction={() => {}}
+      />
+    )
+
+    expect(html).toContain('type="button"')
+    expect(html).toContain('focus-visible:outline-none')
+    expect(html).toContain('focus-visible:ring-2')
+    expect(html).toContain('focus-visible:ring-offset-2')
+  })
 })
