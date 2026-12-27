@@ -1,27 +1,26 @@
-name: WOCS Label and Auto-Merge PRs
+name: WOCS Label PRs
 
 on:
   workflow_dispatch:
   pull_request_target:
-    types: [opened, edited, reopened, synchronize, labeled]
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
-  contents: write
   pull-requests: write
   issues: read
 
 jobs:
-  label-and-force-merge:
+  label-prs:
     runs-on: ubuntu-latest
     steps:
-      - name: Label and merge PRs
+      - name: Add WOCS label and sync level label from linked issue
         uses: actions/github-script@v7
         with:
           script: |
             const { owner, repo } = context.repo;
             const levelLabels = ['level 1', 'level 2', 'level 3'];
 
-            async function processPr(pr) {
+            async function labelPr(pr) {
               if (pr.draft || pr.state !== 'open') {
                 core.info(`#${pr.number}: skipped (draft or closed)`);
                 return;
@@ -56,32 +55,7 @@ jobs:
                 issue_number: pr.number,
                 labels: [...labelsToAdd],
               });
-
-              const { data: updatedPr } = await github.rest.pulls.get({
-                owner,
-                repo,
-                pull_number: pr.number,
-              });
-              const names = updatedPr.labels.map(l => l.name.toLowerCase());
-              const hasWocs = names.includes('wocs');
-              const hasLevel = levelLabels.some(lvl => names.includes(lvl));
-
-              if (!hasWocs || !hasLevel) {
-                core.notice(`#${pr.number}: waiting for level label (hasWocs=${hasWocs}, hasLevel=${hasLevel})`);
-                return;
-              }
-
-              try {
-                await github.rest.pulls.merge({
-                  owner,
-                  repo,
-                  pull_number: pr.number,
-                  merge_method: 'squash',
-                });
-                core.info(`#${pr.number}: merged successfully.`);
-              } catch (err) {
-                core.warning(`#${pr.number}: merge failed (${err.status}): ${err.message}`);
-              }
+              core.info(`#${pr.number}: applied [${[...labelsToAdd].join(', ')}]`);
             }
 
             if (context.eventName === 'workflow_dispatch') {
@@ -93,8 +67,8 @@ jobs:
               });
               core.info(`Found ${prs.length} open PRs.`);
               for (const pr of prs) {
-                await processPr(pr);
+                await labelPr(pr);
               }
             } else {
-              await processPr(context.payload.pull_request);
+              await labelPr(context.payload.pull_request);
             }
