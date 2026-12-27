@@ -62,6 +62,14 @@ const LEVEL_TITLE_KEYS = {
   'Civic Champion': 'levelCivicChampion',
 }
 
+export function isBadgeUnlocked(badge) {
+  return Boolean(badge?.unlocked)
+}
+
+export function getBadgeTierStyle(tier) {
+  return TIER_STYLES[tier] || TIER_STYLES.bronze
+}
+
 export function BadgesShowcaseCard({
   badges = [],
   score = {},
@@ -72,12 +80,13 @@ export function BadgesShowcaseCard({
   const { t } = useLanguage()
   const [activeTab, setActiveTab] = useState('all')
 
-  const unlockedCount = badges.filter((b) => b.unlocked).length
+  const unlockedCount = badges.filter(isBadgeUnlocked).length
   const lockedCount = badges.length - unlockedCount
 
   const filteredBadges = badges.filter((b) => {
-    if (activeTab === 'unlocked') return b.unlocked
-    if (activeTab === 'locked') return !b.unlocked
+    const unlocked = isBadgeUnlocked(b)
+    if (activeTab === 'unlocked') return unlocked
+    if (activeTab === 'locked') return !unlocked
     return true
   })
 

@@ -2,7 +2,11 @@
 import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LanguageProvider } from '@/contexts/LanguageContext'
-import { BadgesShowcaseCard } from './BadgesShowcaseCard'
+import {
+  BadgesShowcaseCard,
+  isBadgeUnlocked,
+  getBadgeTierStyle,
+} from './BadgesShowcaseCard'
 
 const mockBadges = [
   {
@@ -146,6 +150,25 @@ describe('BadgesShowcaseCard Component', () => {
     expect(html).toContain('All Badges (3)')
     expect(html).toContain('Unlocked (2)')
     expect(html).toContain('In Progress (1)')
+  })
+
+  it('evaluates badge unlock state deterministically without mutating inputs', () => {
+    const unlocked = { id: 'b1', unlocked: true }
+    const locked = { id: 'b2', unlocked: false }
+    expect(isBadgeUnlocked(unlocked)).toBe(true)
+    expect(isBadgeUnlocked(locked)).toBe(false)
+    expect(isBadgeUnlocked(null)).toBe(false)
+    expect(isBadgeUnlocked(undefined)).toBe(false)
+    expect(unlocked).toEqual({ id: 'b1', unlocked: true })
+  })
+
+  it('derives tier styles deterministically with bronze fallback', () => {
+    expect(getBadgeTierStyle('bronze').labelKey).toBe('badgeBronze')
+    expect(getBadgeTierStyle('silver').labelKey).toBe('badgeSilver')
+    expect(getBadgeTierStyle('gold').labelKey).toBe('badgeGold')
+    expect(getBadgeTierStyle('platinum').labelKey).toBe('badgePlatinum')
+    expect(getBadgeTierStyle('unknown').labelKey).toBe('badgeBronze')
+    expect(getBadgeTierStyle(undefined).labelKey).toBe('badgeBronze')
   })
 })
 
