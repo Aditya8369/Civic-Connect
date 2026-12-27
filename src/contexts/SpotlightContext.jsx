@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
+import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { SpotlightSearchModal } from '@/components/common/SpotlightSearchModal'
 
 const SpotlightContext = createContext({
@@ -10,6 +10,8 @@ const SpotlightContext = createContext({
 
 export function SpotlightProvider({ children }) {
   const [isOpen, setIsOpen] = useState(false)
+  const isOpenRef = useRef(isOpen)
+  isOpenRef.current = isOpen
   const previousFocusRef = useRef(null)
 
   const openSearch = useCallback(() => {
@@ -34,12 +36,12 @@ export function SpotlightProvider({ children }) {
   }, [])
 
   const toggleSearch = useCallback(() => {
-    if (isOpen) {
+    if (isOpenRef.current) {
       closeSearch()
     } else {
       openSearch()
     }
-  }, [isOpen, openSearch, closeSearch])
+  }, [openSearch, closeSearch])
 
   // Global Keyboard Shortcut listener: Ctrl+K / Cmd+K
   useEffect(() => {
@@ -55,7 +57,7 @@ export function SpotlightProvider({ children }) {
       }
 
       // Escape closes the Spotlight Search if open
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && isOpenRef.current) {
         e.preventDefault()
         closeSearch()
       }
@@ -65,17 +67,20 @@ export function SpotlightProvider({ children }) {
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown)
     }
-  }, [isOpen, toggleSearch, closeSearch])
+  }, [toggleSearch, closeSearch])
+
+  const value = useMemo(
+    () => ({
+      isOpen,
+      openSearch,
+      closeSearch,
+      toggleSearch,
+    }),
+    [isOpen, openSearch, closeSearch, toggleSearch]
+  )
 
   return (
-    <SpotlightContext.Provider
-      value={{
-        isOpen,
-        openSearch,
-        closeSearch,
-        toggleSearch,
-      }}
-    >
+    <SpotlightContext.Provider value={value}>
       {children}
       <SpotlightSearchModal isOpen={isOpen} onClose={closeSearch} />
     </SpotlightContext.Provider>
