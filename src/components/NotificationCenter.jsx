@@ -202,9 +202,11 @@ export function NotificationCenter({ className = '' }) {
               </Button>
 
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 onClick={handleDismissBanner}
+                aria-label={t('notificationNotNow')}
                 className="h-8 text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
               >
                 {t('notificationNotNow')}
