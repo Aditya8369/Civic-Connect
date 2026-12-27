@@ -167,4 +167,15 @@ describe('HomePage editorial hero', () => {
       })
     }
   })
+
+  it('renders the static how-it-works steps in expected order', () => {
+    renderPage()
+    const text = container.textContent
+    const idx1 = text.indexOf('Report Complaint')
+    const idx2 = text.indexOf('Authority Reviews')
+    const idx3 = text.indexOf('Track Resolution')
+    expect(idx1).toBeGreaterThan(-1)
+    expect(idx2).toBeGreaterThan(idx1)
+    expect(idx3).toBeGreaterThan(idx2)
+  })
 })
