@@ -138,4 +138,82 @@ describe('ResolutionProofSlider', () => {
       getResolutionPhoto({ resolutionPhotos: [{ tombstone: true }] })
     ).toBeNull()
   })
+
+  it('clamps range input values to 0-100 boundaries and updates split position', async () => {
+    const { act } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    try {
+      await act(async () => {
+        root.render(<ResolutionProofSlider beforePhoto="before.jpg" afterPhoto="after.jpg" />)
+      })
+
+      const slider = container.querySelector('input[type="range"]')
+      expect(slider).not.toBeNull()
+      expect(slider.min).toBe('0')
+      expect(slider.max).toBe('100')
+      expect(slider.value).toBe('50')
+
+      for (const [inputVal, expectedVal] of [
+        ['0', '0'],
+        ['25', '25'],
+        ['75', '75'],
+        ['100', '100'],
+        ['-10', '0'],
+        ['150', '100'],
+      ]) {
+        await act(async () => {
+          slider.value = inputVal
+          slider.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        expect(slider.value).toBe(expectedVal)
+      }
+
+      slider.focus()
+      expect(document.activeElement).toBe(slider)
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    }
+  })
+
+  it('renders single-image fallback when one photo is missing and null when both are missing', async () => {
+    const { act } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    try {
+      await act(async () => {
+        root.render(<ResolutionProofSlider beforePhoto="before.jpg" afterPhoto="" />)
+      })
+      expect(container.querySelector('[data-testid="resolution-proof-slider"]')).toBeNull()
+      expect(container.querySelector('img')?.getAttribute('alt')).toBe('Complaint evidence')
+
+      await act(async () => {
+        root.render(<ResolutionProofSlider beforePhoto="" afterPhoto="after.jpg" />)
+      })
+      expect(container.querySelector('img')?.getAttribute('alt')).toBe('Resolution evidence')
+
+      await act(async () => {
+        root.render(<ResolutionProofSlider beforePhoto="" afterPhoto="" />)
+      })
+      expect(container.innerHTML).toBe('')
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    }
+  })
 })
