@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   assertReportCooldownElapsed,
+  calculateComplaintFraudRisk,
+  DEFAULT_FRAUD_RISK_CONFIG,
   getRemainingReportCooldownMs,
   parseRateLimitError,
   REPORT_SUBMISSION_COOLDOWN_MS,
@@ -62,5 +64,79 @@ describe('report submission cooldown', () => {
       isRateLimited: true,
       retryAfterSeconds: 42,
     })
+  })
+})
+
+describe('complaint fraud risk scoring', () => {
+  it('returns a low risk score when no suspicious patterns exist', () => {
+    expect(calculateComplaintFraudRisk()).toEqual({
+      score: 0,
+      level: 'low',
+      reasons: [],
+      requiresAdminReview: false,
+    })
+  })
+
+  it('identifies unusually frequent submissions', () => {
+    const result = calculateComplaintFraudRisk({
+      recentSubmissionCount: 5,
+    })
+
+    expect(result.score).toBe(40)
+    expect(result.level).toBe('medium')
+    expect(result.reasons).toContain(
+      'Unusually high complaint submission frequency'
+    )
+  })
+
+  it('identifies duplicate and repeated-content patterns', () => {
+    const result = calculateComplaintFraudRisk({
+      duplicateMatchCount: 3,
+      repeatedContentCount: 2,
+    })
+
+    expect(result.score).toBe(60)
+    expect(result.level).toBe('high')
+    expect(result.requiresAdminReview).toBe(true)
+    expect(result.reasons).toHaveLength(2)
+  })
+
+  it('supports configurable risk thresholds and weights', () => {
+    const result = calculateComplaintFraudRisk(
+      { recentSubmissionCount: 2 },
+      {
+        ...DEFAULT_FRAUD_RISK_CONFIG,
+        frequency: {
+          moderateThreshold: 2,
+          highThreshold: 4,
+          moderateWeight: 35,
+          highWeight: 50,
+        },
+      }
+    )
+
+    expect(result.score).toBe(35)
+  })
+
+  it('caps the risk score at 100', () => {
+    const result = calculateComplaintFraudRisk({
+      recentSubmissionCount: 10,
+      duplicateMatchCount: 10,
+      repeatedContentCount: 10,
+    })
+
+    expect(result.score).toBe(100)
+  })
+
+  it('recommends admin review without automatically blocking complaints', () => {
+    const result = calculateComplaintFraudRisk({
+      recentSubmissionCount: 10,
+      duplicateMatchCount: 10,
+      repeatedContentCount: 10,
+    })
+
+    expect(result.requiresAdminReview).toBe(true)
+    expect(result).not.toHaveProperty('rejected')
+    expect(result).not.toHaveProperty('blocked')
   })
 })

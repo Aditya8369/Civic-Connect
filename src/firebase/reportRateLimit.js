@@ -73,3 +73,81 @@ export function parseRateLimitError(error) {
 export function writeReportRateLimit(transaction, rateLimitRef) {
   transaction.set(rateLimitRef, { lastSubmittedAt: serverTimestamp() })
 }
+
+export const DEFAULT_FRAUD_RISK_CONFIG = {
+  frequency: {
+    moderateThreshold: 3,
+    highThreshold: 5,
+    moderateWeight: 25,
+    highWeight: 40,
+  },
+  duplicates: {
+    moderateThreshold: 1,
+    highThreshold: 3,
+    moderateWeight: 15,
+    highWeight: 30,
+  },
+  repeatedContent: {
+    threshold: 2,
+    weight: 30,
+  },
+  reviewThreshold: 50,
+}
+
+function normalizeRiskCount(value) {
+  const count = Number(value)
+  return Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0
+}
+
+/**
+ * Calculates an explainable fraud-risk score for admin review.
+ * This assessment is advisory and never blocks complaint submission.
+ */
+export function calculateComplaintFraudRisk(
+  {
+    recentSubmissionCount = 0,
+    duplicateMatchCount = 0,
+    repeatedContentCount = 0,
+  } = {},
+  config = DEFAULT_FRAUD_RISK_CONFIG
+) {
+  const frequency = normalizeRiskCount(recentSubmissionCount)
+  const duplicates = normalizeRiskCount(duplicateMatchCount)
+  const repeatedContent = normalizeRiskCount(repeatedContentCount)
+
+  const reasons = []
+  let score = 0
+
+  if (frequency >= config.frequency.highThreshold) {
+    score += config.frequency.highWeight
+    reasons.push('Unusually high complaint submission frequency')
+  } else if (frequency >= config.frequency.moderateThreshold) {
+    score += config.frequency.moderateWeight
+    reasons.push('Elevated complaint submission frequency')
+  }
+
+  if (duplicates >= config.duplicates.highThreshold) {
+    score += config.duplicates.highWeight
+    reasons.push('Multiple similar complaints detected')
+  } else if (duplicates >= config.duplicates.moderateThreshold) {
+    score += config.duplicates.moderateWeight
+    reasons.push('Potential duplicate complaint detected')
+  }
+
+  if (repeatedContent >= config.repeatedContent.threshold) {
+    score += config.repeatedContent.weight
+    reasons.push('Repeated complaint content detected')
+  }
+
+  score = Math.min(100, score)
+
+  const level =
+    score >= 60 ? 'high' : score >= 30 ? 'medium' : 'low'
+
+  return {
+    score,
+    level,
+    reasons,
+    requiresAdminReview: score >= config.reviewThreshold,
+  }
+}
