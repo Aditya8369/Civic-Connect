@@ -2,6 +2,25 @@ import { Clock, Share2, ThumbsUp } from 'lucide-react'
 import { CivicUnassignedCrestIcon } from '@/components/common/DepartmentCrest'
 import { getDisplayId } from '@/firebase/complaintId'
 
+const MAX_REFERENCE_DISPLAY_LENGTH = 32
+
+function sanitizeComplaintReference(rawReference) {
+  if (typeof rawReference !== 'string') return ''
+  // eslint-disable-next-line no-control-regex
+  const cleaned = rawReference.replace(/[\u0000-\u001F\u007F]/g, '').trim()
+  return cleaned
+}
+
+function formatDisplayReference(complaint) {
+  if (!complaint || typeof complaint !== 'object') return 'N/A'
+  const sanitized = sanitizeComplaintReference(getDisplayId(complaint))
+  if (!sanitized) return 'N/A'
+  if (sanitized.length > MAX_REFERENCE_DISPLAY_LENGTH) {
+    return `${sanitized.slice(0, MAX_REFERENCE_DISPLAY_LENGTH - 1)}…`
+  }
+  return sanitized
+}
+
 const priorityStyles = {
   critical: 'bg-red-100 text-red-800 border-red-300 dark:bg-red-950 dark:text-red-300 dark:border-red-800',
   high: 'bg-orange-100 text-orange-800 border-orange-300 dark:bg-orange-950 dark:text-orange-300 dark:border-orange-800',
@@ -48,11 +67,11 @@ export function ComplaintTicket({
 
       <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-dashed border-gray-300 bg-gray-50/80 px-4 py-3 dark:border-gray-700 dark:bg-gray-800/60">
         <span className="font-mono text-xs font-bold tracking-wider text-gray-700 dark:text-gray-200">
-          {getDisplayId(complaint)}
+          {formatDisplayReference(complaint)}
         </span>
 
         <PriorityBadge
-          priority={complaint.priority}
+          priority={complaint?.priority}
           label={priorityLabel}
         />
       </header>

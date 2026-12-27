@@ -187,3 +187,35 @@ describe('ComplaintShareButton', () => {
     expect(onShare).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('ComplaintTicket reference sanitization and safe fallbacks (Issue #598)', () => {
+  it.each([
+    [null, 'N/A'],
+    [undefined, 'N/A'],
+    [{}, 'CMP-2026-XXXX'],
+  ])('renders safe fallback %s -> %s', (badComplaint, expectedText) => {
+    render(<ComplaintTicket complaint={badComplaint} />)
+    expect(screen.getByText(expectedText)).toBeInTheDocument()
+  })
+
+  it('sanitizes control characters and surrounding whitespace from reference IDs', () => {
+    render(<ComplaintTicket complaint={{ complaintId: '  \u0000CMP-2026-0099\u0007  ' }} />)
+    expect(screen.getByText('CMP-2026-0099')).toBeInTheDocument()
+  })
+
+  it('renders HTML-like reference strings as plain text without markup interpretation', () => {
+    const xssRef = '<img src=x onerror=alert(1)>'
+    render(<ComplaintTicket complaint={{ complaintId: xssRef }} />)
+    expect(screen.getByText(xssRef)).toBeInTheDocument()
+  })
+
+  it('truncates excessively long references with ellipsis without mutating input', () => {
+    const longRef = 'CMP-2026-VERY-LONG-REFERENCE-IDENTIFIER-123456'
+    const complaint = { complaintId: longRef, priority: 'high' }
+    render(<ComplaintTicket complaint={complaint} />)
+
+    const expected = `${longRef.slice(0, 31)}…`
+    expect(screen.getByText(expected)).toBeInTheDocument()
+    expect(complaint.complaintId).toBe(longRef)
+  })
+})
