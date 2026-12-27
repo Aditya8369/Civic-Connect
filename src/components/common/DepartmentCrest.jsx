@@ -183,23 +183,29 @@ export const DepartmentCrest = forwardRef(function DepartmentCrest(
 ) {
   const { t } = useLanguage()
 
-  const config = getDepartmentConfig(department, category)
+  const config = getDepartmentConfig(
+    typeof department === 'string' ? department : undefined,
+    typeof category === 'string' ? category : undefined
+  )
   const IconComponent = CREST_ICON_MAP[config.key] || CivicUnassignedCrestIcon
   const sizes = SIZE_VARIANTS[size] || SIZE_VARIANTS.sm
-  const translationKeys = DEPARTMENT_TRANSLATION_KEYS[config.key]
+  const translationKeys =
+    DEPARTMENT_TRANSLATION_KEYS[config.key] ||
+    DEPARTMENT_TRANSLATION_KEYS[DEPARTMENT_KEYS.UNASSIGNED]
 
   const departmentName = t(translationKeys.name)
   const departmentShortName = t(translationKeys.shortName)
   const departmentTagline = t(translationKeys.tagline)
 
-  const translatedCategory = category
-    ? t(CATEGORY_TRANSLATION_KEYS[category] || category)
-    : ''
+  const translatedCategory =
+    typeof category === 'string' && category
+      ? t(CATEGORY_TRANSLATION_KEYS[category] || category)
+      : ''
 
   const isAssigned =
-    department &&
+    typeof department === 'string' &&
     department.trim() !== '' &&
-    department.toLowerCase() !== 'unassigned'
+    department.trim().toLowerCase() !== 'unassigned'
 
   const displayName = isAssigned
     ? departmentName

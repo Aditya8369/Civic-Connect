@@ -193,4 +193,17 @@ describe('DepartmentCrest Component', () => {
       expect(html).toContain('aria-label="Category: Streetlight Issues"')
     })
   })
+
+  describe('6. Deterministic Fallbacks and SVG Accessibility (Issue #616)', () => {
+    it.each([undefined, null, '', '   ', 'Unknown Dept', 123, {}])(
+      'renders deterministic unassigned fallback for invalid department %j',
+      (invalidDept) => {
+        const html = renderWithLanguage(
+          <DepartmentCrest department={invalidDept} variant="avatar" />
+        )
+        expect(html).toContain('role="img"')
+        expect(html).toContain('aria-hidden="true"')
+      }
+    )
+  })
 })
