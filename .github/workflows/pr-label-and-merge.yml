@@ -1,6 +1,7 @@
 name: WOCS Label and Auto-Merge PRs
 
 on:
+  workflow_dispatch:
   pull_request_target:
     types: [opened, edited, reopened, synchronize, labeled]
 
@@ -13,66 +14,87 @@ jobs:
   label-and-force-merge:
     runs-on: ubuntu-latest
     steps:
-      - name: Add WOCS label, sync level label, and merge immediately
+      - name: Label and merge PRs
         uses: actions/github-script@v7
         with:
           script: |
-            const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
+            const levelLabels = ['level 1', 'level 2', 'level 3'];
 
-            if (pr.draft || pr.state !== 'open') {
-              core.notice('Skipping: PR is a draft or already closed.');
-              return;
-            }
+            async function processPr(pr) {
+              if (pr.draft || pr.state !== 'open') {
+                core.info(`#${pr.number}: skipped (draft or closed)`);
+                return;
+              }
 
-            // 1. Always add "wocs" + copy level 1/2/3 from linked issue (Fixes #123, Closes #123, Related to #123, etc.)
-            const labelsToAdd = new Set(['wocs']);
-            const body = pr.body || '';
-            const match = body.match(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i);
+              const labelsToAdd = new Set(['wocs']);
+              const body = pr.body || '';
+              const match = body.match(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i);
 
-            if (match) {
-              const issueNumber = Number(match[1]);
-              const { data: issue } = await github.rest.issues.get({
+              if (match) {
+                const issueNumber = Number(match[1]);
+                try {
+                  const { data: issue } = await github.rest.issues.get({
+                    owner,
+                    repo,
+                    issue_number: issueNumber,
+                  });
+                  for (const label of issue.labels) {
+                    const name = typeof label === 'string' ? label : label.name;
+                    if (levelLabels.includes(name.toLowerCase())) {
+                      labelsToAdd.add(name);
+                    }
+                  }
+                } catch (err) {
+                  core.warning(`#${pr.number}: could not fetch linked issue #${issueNumber}: ${err.message}`);
+                }
+              }
+
+              await github.rest.issues.addLabels({
                 owner,
                 repo,
-                issue_number: issueNumber,
+                issue_number: pr.number,
+                labels: [...labelsToAdd],
               });
 
-              const levelLabels = ['level 1', 'level 2', 'level 3'];
-              for (const label of issue.labels) {
-                const name = typeof label === 'string' ? label : label.name;
-                if (levelLabels.includes(name.toLowerCase())) {
-                  labelsToAdd.add(name);
-                }
+              const { data: updatedPr } = await github.rest.pulls.get({
+                owner,
+                repo,
+                pull_number: pr.number,
+              });
+              const names = updatedPr.labels.map(l => l.name.toLowerCase());
+              const hasWocs = names.includes('wocs');
+              const hasLevel = levelLabels.some(lvl => names.includes(lvl));
+
+              if (!hasWocs || !hasLevel) {
+                core.notice(`#${pr.number}: waiting for level label (hasWocs=${hasWocs}, hasLevel=${hasLevel})`);
+                return;
+              }
+
+              try {
+                await github.rest.pulls.merge({
+                  owner,
+                  repo,
+                  pull_number: pr.number,
+                  merge_method: 'squash',
+                });
+                core.info(`#${pr.number}: merged successfully.`);
+              } catch (err) {
+                core.warning(`#${pr.number}: merge failed (${err.status}): ${err.message}`);
               }
             }
 
-            await github.rest.issues.addLabels({
-              owner,
-              repo,
-              issue_number: pr.number,
-              labels: [...labelsToAdd],
-            });
-
-            // 2. Re-fetch PR labels to confirm both wocs AND a level label exist
-            const { data: updatedPr } = await github.rest.pulls.get({
-              owner,
-              repo,
-              pull_number: pr.number,
-            });
-            const names = updatedPr.labels.map(l => l.name.toLowerCase());
-            const hasWocs = names.includes('wocs');
-            const hasLevel = ['level 1', 'level 2', 'level 3'].some(lvl => names.includes(lvl));
-
-            if (!hasWocs || !hasLevel) {
-              core.notice(`Waiting for level label: hasWocs=${hasWocs}, hasLevel=${hasLevel}`);
-              return;
+            if (context.eventName === 'workflow_dispatch') {
+              const prs = await github.paginate(github.rest.pulls.list, {
+                owner,
+                repo,
+                state: 'open',
+                per_page: 100,
+              });
+              core.info(`Found ${prs.length} open PRs.`);
+              for (const pr of prs) {
+                await processPr(pr);
+              }
+            } else {
+              await processPr(context.payload.pull_request);
             }
-
-            // 3. Merge immediately (ignores failing CI/Lighthouse/Vercel checks)
-            await github.rest.pulls.merge({
-              owner,
-              repo,
-              pull_number: pr.number,
-              merge_method: 'squash',
-            });
