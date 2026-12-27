@@ -16,7 +16,7 @@ function toMillis(ts) {
  */
 export function detectGeospatialHotspots(
   complaints = [],
-  { epsilonMeters = 250, minPoints = 3 } = {}
+  { epsilonMeters = 250, minPoints = 3, maxTimeGapHours = Infinity } = {}
 ) {
   if (!Array.isArray(complaints) || complaints.length === 0) {
     return { clusters: [], noiseCount: 0 }
@@ -30,6 +30,11 @@ export function detectGeospatialHotspots(
   const densityThreshold = Number.isInteger(requestedMinPoints) && requestedMinPoints >= 1
     ? requestedMinPoints
     : 3
+
+  const requestedTimeGap = Number(maxTimeGapHours)
+  const maxTimeGapMs = Number.isFinite(requestedTimeGap) && requestedTimeGap > 0
+    ? requestedTimeGap * 3_600_000
+    : Infinity
 
   const points = []
   for (const c of complaints) {
@@ -49,6 +54,7 @@ export function detectGeospatialHotspots(
       points.push({
         complaint: c,
         coords,
+        createdMs: toMillis(c.createdAt),
         cartesian: {
           x: earthRadius * Math.cos(latitude) * Math.cos(longitude),
           y: earthRadius * Math.cos(latitude) * Math.sin(longitude),
@@ -92,8 +98,14 @@ export function detectGeospatialHotspots(
         for (let dz = -1; dz <= 1; dz += 1) {
           const bucket = spatialGrid.get(`${cx + dx}:${cy + dy}:${cz + dz}`) || []
           for (const candidateIndex of bucket) {
-            const distance = haversineDistance(origin.coords, points[candidateIndex].coords)
-            if (distance !== null && distance <= maxRadiusMeters) {
+            const candidate = points[candidateIndex]
+            const distance = haversineDistance(origin.coords, candidate.coords)
+            const temporalMatch =
+              origin.createdMs == null ||
+              candidate.createdMs == null ||
+              Math.abs(origin.createdMs - candidate.createdMs) <= maxTimeGapMs
+
+            if (distance !== null && distance <= maxRadiusMeters && temporalMatch) {
               neighbors.push(candidateIndex)
             }
           }

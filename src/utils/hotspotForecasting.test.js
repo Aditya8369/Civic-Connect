@@ -69,3 +69,38 @@ describe('hotspotForecasting DBSCAN & SLA breach prediction (Issue #368)', () =>
     expect(summary.highRiskCount).toBe(1)
   })
 })
+
+describe('Temporal incident correlation (Issue #604)', () => {
+  it('excludes geographically close complaints outside the configured time window', () => {
+    const complaints = [
+      {
+        id: 'old-1',
+        latitude: 28.6139,
+        longitude: 77.209,
+        createdAt: new Date('2026-12-01T10:00:00Z'),
+      },
+      {
+        id: 'old-2',
+        latitude: 28.6140,
+        longitude: 77.2091,
+        createdAt: new Date('2026-12-01T11:00:00Z'),
+      },
+      {
+        id: 'new-1',
+        latitude: 28.6141,
+        longitude: 77.2092,
+        createdAt: new Date('2026-12-05T10:00:00Z'),
+      },
+    ]
+
+    const result = detectGeospatialHotspots(complaints, {
+      epsilonMeters: 250,
+      minPoints: 2,
+      maxTimeGapHours: 24,
+    })
+
+    expect(result.clusters).toHaveLength(1)
+    expect(result.clusters[0].complaintIds).toEqual(['old-1', 'old-2'])
+    expect(result.noiseCount).toBe(1)
+  })
+})
