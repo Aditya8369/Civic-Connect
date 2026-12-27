@@ -187,7 +187,7 @@ describe('ResolutionChatDrawer', () => {
 
     // Verifies markResolutionMessagesAsRead called for m1
     expect(mocks.markResolutionMessagesAsRead).toHaveBeenCalledWith(
-      'CMP-2026-100',
+      'issue-100',
       ['m1'],
       'citizen-1'
     )
@@ -214,7 +214,7 @@ describe('ResolutionChatDrawer', () => {
 
     expect(mocks.sendResolutionMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        issueId: 'CMP-2026-100',
+        issueId: 'issue-100',
         senderId: 'officer-1',
         senderRole: 'officer',
         content: 'Can you specify a nearby landmark?',
@@ -258,7 +258,7 @@ describe('ResolutionChatDrawer', () => {
 
     expect(mocks.sendResolutionMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        issueId: 'CMP-2026-100',
+        issueId: 'issue-100',
         senderId: 'citizen-1',
         senderRole: 'citizen',
         content: 'We can see the maintenance crew arriving now.',

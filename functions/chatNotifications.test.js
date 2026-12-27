@@ -27,6 +27,7 @@ describe('Cloud Function Chat Notifications', () => {
       const mockIssueGet = vi.fn().mockResolvedValue({
         exists: true,
         data: () => ({
+          complaintId: 'CMP-2026-8888',
           title: 'Burst Water Pipe',
           reportedBy: 'citizen-uid-456',
           assignedOfficerId: 'officer-uid-789',
@@ -60,7 +61,7 @@ describe('Cloud Function Chat Notifications', () => {
 
       const context = {
         params: {
-          issueId: 'CMP-2026-8888',
+          issueId: 'issue-doc-1',
           messageId: 'msg-999',
         },
       }
@@ -79,13 +80,14 @@ describe('Cloud Function Chat Notifications', () => {
       const notifData = mockNotificationsAdd.mock.calls[0][0]
       expect(notifData.recipientUid).toBe('citizen-uid-456')
       expect(notifData.type).toBe('resolution_chat')
+      expect(notifData.issueId).toBe('CMP-2026-8888')
       expect(notifData.message).not.toContain('9876543210')
       expect(notifData.message).toContain('CMP-2026-8888')
 
       // Verify push payload
       expect(mockMessaging.send).toHaveBeenCalledWith(
         expect.objectContaining({
-          topic: 'issue_CMP-2026-8888',
+          topic: 'issue_issue-doc-1',
           notification: expect.objectContaining({
             title: 'Municipal Officer Message',
           }),
