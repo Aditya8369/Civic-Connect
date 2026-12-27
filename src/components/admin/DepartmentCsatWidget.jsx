@@ -28,6 +28,10 @@ const departmentTranslationKeys = {
   'Public Safety': 'departmentPublicSafety',
 }
 
+function toSafePercentage(value) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0
+}
+
 function formatDate(ts, language) {
   if (!ts) return ''
   const date = ts?.toDate ? ts.toDate() : new Date(ts)
@@ -199,15 +203,15 @@ export function DepartmentCsatWidget({
                 <div className="flex items-center gap-4">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span>{overallMetrics.positiveRatio}% {t('positiveSentiment')}</span>
+                    <span>{toSafePercentage(overallMetrics.positiveRatio)}% {t('positiveSentiment')}</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-amber-400" />
-                    <span>{overallMetrics.neutralRatio}% {t('neutralSentiment')}</span>
+                    <span>{toSafePercentage(overallMetrics.neutralRatio)}% {t('neutralSentiment')}</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-rose-500" />
-                    <span>{overallMetrics.negativeRatio}% {t('negativeSentiment')}</span>
+                    <span>{toSafePercentage(overallMetrics.negativeRatio)}% {t('negativeSentiment')}</span>
                   </span>
                 </div>
               </div>
@@ -216,24 +220,24 @@ export function DepartmentCsatWidget({
                 className="flex h-3.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
                 role="progressbar"
                 aria-label="Sentiment distribution"
-                aria-valuenow={overallMetrics.csatScore}
+                aria-valuenow={toSafePercentage(overallMetrics.csatScore)}
                 aria-valuemin={0}
                 aria-valuemax={100}
               >
                 <div
                   className="h-full bg-emerald-500 transition-all duration-300"
-                  style={{ width: `${overallMetrics.positiveRatio}%` }}
-                  title={`Positive: ${overallMetrics.positiveRatio}%`}
+                  style={{ width: `${toSafePercentage(overallMetrics.positiveRatio)}%` }}
+                  title={`Positive: ${toSafePercentage(overallMetrics.positiveRatio)}%`}
                 />
                 <div
                   className="h-full bg-amber-400 transition-all duration-300"
-                  style={{ width: `${overallMetrics.neutralRatio}%` }}
-                  title={`Neutral: ${overallMetrics.neutralRatio}%`}
+                  style={{ width: `${toSafePercentage(overallMetrics.neutralRatio)}%` }}
+                  title={`Neutral: ${toSafePercentage(overallMetrics.neutralRatio)}%`}
                 />
                 <div
                   className="h-full bg-rose-500 transition-all duration-300"
-                  style={{ width: `${overallMetrics.negativeRatio}%` }}
-                  title={`Negative: ${overallMetrics.negativeRatio}%`}
+                  style={{ width: `${toSafePercentage(overallMetrics.negativeRatio)}%` }}
+                  title={`Negative: ${toSafePercentage(overallMetrics.negativeRatio)}%`}
                 />
               </div>
             </div>

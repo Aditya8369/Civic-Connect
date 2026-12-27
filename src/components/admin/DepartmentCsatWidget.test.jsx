@@ -192,4 +192,18 @@ describe('DepartmentCsatWidget', () => {
     })
     expect(container.textContent).not.toContain('Exceptional service by municipal crew.')
   })
+
+  it('renders clean zero-response fallback without NaN or Infinity when no ratings exist', () => {
+    act(() => {
+      root.render(
+        <LanguageProvider>
+          <DepartmentCsatWidget complaints={[{ id: 'c-unrated', department: 'Roads', status: 'Resolved' }]} />
+        </LanguageProvider>
+      )
+    })
+
+    expect(container.textContent).not.toContain('NaN')
+    expect(container.textContent).not.toContain('Infinity')
+    expect(container.querySelector('[role="progressbar"]')).toBeNull()
+  })
 })
