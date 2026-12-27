@@ -485,3 +485,37 @@ it('hydrates photoURL from Firestore profile document on session load', async ()
     photoURL: savedPhoto,
   })
 })
+
+it('exposes initial loading=true, user=null, authInitialized=false before auth resolves', () => {
+  expect(context().loading).toBe(true)
+  expect(context().user).toBeNull()
+  expect(context().authInitialized).toBe(false)
+})
+
+it('transitions to signed-out state when auth emits null', async () => {
+  await emit(null)
+  expect(context().user).toBeNull()
+  expect(context().loading).toBe(false)
+  expect(context().authInitialized).toBe(true)
+})
+
+it.each([undefined, null, ''])('falls back to citizen role when Firestore role is %j', async (badRole) => {
+  const user = account('u-fallback', 'Fallback User')
+  getDoc.mockResolvedValueOnce({
+    exists: () => true,
+    data: () => ({ role: badRole }),
+  })
+
+  await emit(user)
+  expect(context().user?.role).toBe('citizen')
+  expect(context().loading).toBe(false)
+})
+
+it('falls back to citizen role when Firestore profile lookup rejects', async () => {
+  const user = account('u-err', 'Error User')
+  getDoc.mockRejectedValueOnce(new Error('Firestore unavailable'))
+
+  await emit(user)
+  expect(context().user?.role).toBe('citizen')
+  expect(context().loading).toBe(false)
+})
