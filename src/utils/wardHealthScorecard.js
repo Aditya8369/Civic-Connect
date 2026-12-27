@@ -115,6 +115,109 @@ export function resolveComplaintWard(complaint, wards = getNormalizedWards()) {
 }
 
 /**
+ * Validates a complaint's assigned ward against its geographic coordinates.
+ *
+ * Ward positions use Leaflet [latitude, longitude] format.
+ *
+ * @param {Object} complaint
+ * @param {Array<Object>} [wards]
+ * @returns {Object}
+ */
+export function validateComplaintJurisdiction(complaint, wards = getNormalizedWards()) {
+  const coords = parseCoordinates(complaint)
+
+  if (!coords) {
+    return {
+      status: 'invalid_coordinates',
+      isValid: false,
+      assignedWardId: complaint?.wardId || complaint?.ward || null,
+      detectedWardId: null,
+      reason: 'Complaint coordinates are missing or invalid.',
+    }
+  }
+
+  const point = [coords.lat, coords.lng]
+  const epsilon = 1e-10
+
+  const containsPoint = (positions) => {
+    if (!Array.isArray(positions) || positions.length < 3) return false
+
+    let inside = false
+
+    for (let i = 0, j = positions.length - 1; i < positions.length; j = i++) {
+      const [lat1, lng1] = positions[j]
+      const [lat2, lng2] = positions[i]
+
+      if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) continue
+
+      const cross =
+        (point[1] - lng1) * (lat2 - lat1) -
+        (point[0] - lat1) * (lng2 - lng1)
+
+      const onSegment =
+        Math.abs(cross) <= epsilon &&
+        point[1] >= Math.min(lng1, lng2) - epsilon &&
+        point[1] <= Math.max(lng1, lng2) + epsilon &&
+        point[0] >= Math.min(lat1, lat2) - epsilon &&
+        point[0] <= Math.max(lat1, lat2) + epsilon
+
+      if (onSegment) return true
+
+      const intersects =
+        (lat1 > point[0]) !== (lat2 > point[0]) &&
+        point[1] <
+          ((lng2 - lng1) * (point[0] - lat1)) / (lat2 - lat1) + lng1
+
+      if (intersects) inside = !inside
+    }
+
+    return inside
+  }
+
+  const detectedWard = Array.isArray(wards)
+    ? wards.find((ward) => containsPoint(ward.positions))
+    : null
+
+  const assignedWardId = String(
+    complaint?.wardId || complaint?.ward || ''
+  ).trim()
+
+  const detectedWardId = detectedWard?.wardId || null
+
+  if (!detectedWard) {
+    return {
+      status: 'outside_boundaries',
+      isValid: false,
+      assignedWardId: assignedWardId || null,
+      detectedWardId: null,
+      reason: 'Coordinates do not fall within any configured ward boundary.',
+    }
+  }
+
+  if (!assignedWardId) {
+    return {
+      status: 'unassigned',
+      isValid: false,
+      assignedWardId: null,
+      detectedWardId,
+      reason: 'Complaint has no assigned ward.',
+    }
+  }
+
+  const matches =
+    assignedWardId.toUpperCase() === String(detectedWardId).toUpperCase()
+
+  return {
+    status: matches ? 'valid' : 'mismatch',
+    isValid: matches,
+    assignedWardId,
+    detectedWardId,
+    reason: matches
+      ? 'Assigned ward matches the geographic jurisdiction.'
+      : `Assigned ward ${assignedWardId} does not match geographic ward ${detectedWardId}.`,
+  }
+}
+/**
  * Computes Ward Infrastructure Health Scorecard metrics across municipal wards.
  *
  * @param {Array<Object>} complaints

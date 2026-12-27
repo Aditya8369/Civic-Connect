@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   resolveComplaintWard,
+  validateComplaintJurisdiction,
   filterComplaintsForAnalytics,
   calculateWardHealthScorecards,
   exportWardScorecardsCsv,
@@ -204,5 +205,101 @@ describe('exportWardScorecardsCsv', () => {
     expect(downloadCsv).toHaveBeenCalledWith(expect.stringContaining('.csv'),
       expect.stringContaining('Partial | All dates | category Water | 10 records evaluated | Policy v1.0.0'))
 
+  })
+})
+
+describe('validateComplaintJurisdiction', () => {
+  const wards = [
+    {
+      wardId: 'WARD-01',
+      positions: [
+        [28.61, 77.202],
+        [28.61, 77.216],
+        [28.622, 77.216],
+        [28.622, 77.202],
+        [28.61, 77.202],
+      ],
+    },
+    {
+      wardId: 'WARD-02',
+      positions: [
+        [28.61, 77.216],
+        [28.61, 77.232],
+        [28.622, 77.232],
+        [28.622, 77.216],
+        [28.61, 77.216],
+      ],
+    },
+  ]
+
+  it('accepts complaints assigned to their geographic ward', () => {
+    const result = validateComplaintJurisdiction(
+      { wardId: 'WARD-01', latitude: 28.615, longitude: 77.209 },
+      wards
+    )
+
+    expect(result.status).toBe('valid')
+    expect(result.isValid).toBe(true)
+    expect(result.detectedWardId).toBe('WARD-01')
+  })
+
+  it('detects complaints assigned to the wrong ward', () => {
+    const result = validateComplaintJurisdiction(
+      { wardId: 'WARD-01', latitude: 28.615, longitude: 77.225 },
+      wards
+    )
+
+    expect(result.status).toBe('mismatch')
+    expect(result.isValid).toBe(false)
+    expect(result.assignedWardId).toBe('WARD-01')
+    expect(result.detectedWardId).toBe('WARD-02')
+  })
+
+  it('identifies complaints without an assigned ward', () => {
+    const result = validateComplaintJurisdiction(
+      { latitude: 28.615, longitude: 77.209 },
+      wards
+    )
+
+    expect(result.status).toBe('unassigned')
+    expect(result.detectedWardId).toBe('WARD-01')
+  })
+
+  it('identifies coordinates outside configured ward boundaries', () => {
+    const result = validateComplaintJurisdiction(
+      { wardId: 'WARD-01', latitude: 28.7, longitude: 77.3 },
+      wards
+    )
+
+    expect(result.status).toBe('outside_boundaries')
+    expect(result.detectedWardId).toBeNull()
+  })
+
+  it('rejects missing or invalid coordinates', () => {
+    const result = validateComplaintJurisdiction(
+      { wardId: 'WARD-01', latitude: 95, longitude: 77 },
+      wards
+    )
+
+    expect(result.status).toBe('invalid_coordinates')
+    expect(result.isValid).toBe(false)
+  })
+
+  it('accepts coordinates exactly on a ward boundary', () => {
+    const result = validateComplaintJurisdiction(
+      { wardId: 'WARD-01', latitude: 28.615, longitude: 77.202 },
+      wards
+    )
+
+    expect(result.status).toBe('valid')
+  })
+
+  it('compares ward IDs without case sensitivity', () => {
+    const result = validateComplaintJurisdiction(
+      { wardId: 'ward-01', latitude: 28.615, longitude: 77.209 },
+      wards
+    )
+
+    expect(result.status).toBe('valid')
   })
 })
