@@ -124,7 +124,9 @@ class ErrorBoundaryClass extends Component {
         </p>
 
         <button
+          type="button"
           onClick={this.resetErrorState}
+          className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
           style={{
             margin: '0.5rem',
             padding: '0.75rem 1.5rem',

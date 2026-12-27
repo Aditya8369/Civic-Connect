@@ -211,4 +211,45 @@ describe('ErrorBoundary - Retry', () => {
     expect(container.textContent).toContain('Recovered content')
     expect(container.textContent).not.toContain('Something went wrong')
   })
+
+  it('exposes role="alert" on fallback and focus-visible styling on retry button', () => {
+    const localContainer = document.createElement('div')
+    document.body.appendChild(localContainer)
+    const localRoot = createRoot(localContainer)
+
+    function BrokenChild() {
+      throw new Error('Render crash')
+    }
+
+    try {
+      act(() => {
+        localRoot.render(
+          <LanguageProvider>
+            <ErrorBoundary>
+              <BrokenChild />
+            </ErrorBoundary>
+          </LanguageProvider>
+        )
+      })
+
+      const alertContainer = localContainer.querySelector('[role="alert"]')
+      expect(alertContainer).not.toBeNull()
+      expect(alertContainer.textContent).toContain('Something went wrong')
+
+      const retryButton = alertContainer.querySelector('button[type="button"]')
+      expect(retryButton).not.toBeNull()
+      expect(retryButton.getAttribute('aria-label')).toBeTruthy()
+      expect(retryButton.className).toContain('focus-visible:outline-none')
+      expect(retryButton.className).toContain('focus-visible:ring-2')
+      expect(retryButton.className).toContain('focus-visible:ring-offset-2')
+
+      retryButton.focus()
+      expect(document.activeElement).toBe(retryButton)
+    } finally {
+      act(() => {
+        localRoot.unmount()
+      })
+      localContainer.remove()
+    }
+  })
 })
