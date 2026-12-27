@@ -1,4 +1,4 @@
-import { useState, Suspense } from 'react'
+import { useCallback, useState, Suspense } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Navbar } from '@/components/layout/Navbar'
@@ -13,12 +13,24 @@ export function CitizenLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
 
+  const openDrawer = useCallback(() => {
+    setSidebarOpen(true)
+  }, [])
+
+  const closeDrawer = useCallback(() => {
+    setSidebarOpen(false)
+  }, [])
+
+  const toggleDrawer = useCallback(() => {
+    setSidebarOpen((prev) => !prev)
+  }, [])
+
   return (
     <div className="accessibility-viewport flex md:h-screen overflow-hidden bg-gray-50 dark:bg-gray-950">
       {isDesktop && <Sidebar className="hidden lg:flex" />}
-      <MobileSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <MobileSidebar open={sidebarOpen} onClose={closeDrawer} onToggle={toggleDrawer} />
       <div className="flex flex-1 flex-col overflow-hidden lg:pl-64">
-        <Navbar onMenuClick={() => setSidebarOpen(true)} />
+        <Navbar onMenuClick={openDrawer} />
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring"
