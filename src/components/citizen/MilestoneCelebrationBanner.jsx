@@ -140,7 +140,7 @@ export function MilestoneCelebrationBanner({
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100/90 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
               <PartyPopper className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Civic Milestone Achieved</span>
-              <Sparkles className="h-3 w-3 text-amber-500 animate-pulse" />
+              <Sparkles className="h-3 w-3 text-amber-500 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
             </div>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
               Neighborhood Issue Resolved!
