@@ -173,8 +173,14 @@ describe('isPointInBroadcastGeofence', () => {
     }
     const inside = { lat: 28.615, lng: 77.21 }
     const outside = { lat: 28.7, lng: 77.3 }
-    expect(isPointInBroadcastGeofence(inside, broadcast)).toBe(true)
-    expect(isPointInBroadcastGeofence(outside, broadcast)).toBe(false)
+    const stored = {
+      ...broadcast,
+      targetPolygon: broadcast.targetPolygon.map(([lat, lng]) => ({ lat, lng })),
+    }
+    for (const alert of [broadcast, stored]) {
+      expect(isPointInBroadcastGeofence(inside, alert)).toBe(true)
+      expect(isPointInBroadcastGeofence(outside, alert)).toBe(false)
+    }
   })
 })
 

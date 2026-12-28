@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -65,6 +65,8 @@ export function OfficerWorkOrderPage() {
   )
   const [selectedTicketIds, setSelectedTicketIds] = useState([])
   const [proofFile, setProofFile] = useState(null)
+  // Storage refuses a second upload of the same file, so a retry reuses the first one.
+  const uploadedProof = useRef(null)
   const [resolutionNotes, setResolutionNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState(false)
@@ -88,13 +90,13 @@ export function OfficerWorkOrderPage() {
         if (data) {
           setWorkOrder(data)
           writeCachedWorkOrder(id, data)
-          setSelectedTicketIds((prev) =>
-            prev.length > 0
-              ? prev
-              : (data.stops || [])
-                  .filter((s) => s.status !== 'Resolved')
-                  .map((s) => s.issueId)
-          )
+          const openTicketIds = (data.stops || [])
+            .filter((s) => s.status !== 'Pending Verification')
+            .map((s) => s.issueId)
+          setSelectedTicketIds((prev) => {
+            const stillOpen = prev.filter((ticketId) => openTicketIds.includes(ticketId))
+            return stillOpen.length > 0 ? stillOpen : openTicketIds
+          })
         }
         setLoading(false)
       },
@@ -161,7 +163,7 @@ export function OfficerWorkOrderPage() {
     if (submitting || !workOrder) return
 
     if (selectedTicketIds.length === 0) {
-      toast.error('Select at least one ticket to resolve.')
+      toast.error('Select at least one ticket to complete.')
       return
     }
     if (!proofFile) {
@@ -175,17 +177,22 @@ export function OfficerWorkOrderPage() {
 
     setSubmitting(true)
     try {
-      const proofUpload = await uploadResolutionProof(proofFile, selectedTicketIds[0])
+      if (uploadedProof.current?.file !== proofFile) {
+        uploadedProof.current = {
+          file: proofFile,
+          proof: await uploadResolutionProof(proofFile, selectedTicketIds[0]),
+        }
+      }
       const result = await completeWorkOrderBatch({
         workOrderId: id,
         ticketIds: selectedTicketIds,
         officerUser: user,
         resolutionNotes,
-        resolutionProof: proofUpload,
+        resolutionProof: uploadedProof.current.proof,
         workOrderStops: stops,
       })
 
-      toast.success(`Work Order completed! ${result.resolvedCount} ticket(s) marked Resolved.`)
+      toast.success(`Work Order completed! ${result.submittedCount} ticket(s) sent for citizen verification.`)
       setProofFile(null)
       setResolutionNotes('')
     } catch (err) {
@@ -317,22 +324,22 @@ export function OfficerWorkOrderPage() {
           return (
             <Card
               key={stop.issueId}
-              className={stop.checked || stop.status === 'Resolved' ? 'border-emerald-300 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/20' : ''}
+              className={stop.checked || stop.status === 'Pending Verification' ? 'border-emerald-300 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/20' : ''}
             >
               <CardContent className="p-3.5 space-y-2.5">
                 <div className="flex items-start gap-3">
                   <button
                     type="button"
-                    disabled={isCompleted}
+                    disabled={isCompleted || stop.status === 'Pending Verification'}
                     onClick={() => handleToggleStopCheck(stop.issueId)}
                     aria-label={`Select stop ${stop.order}`}
                     className={`mt-0.5 h-6 w-6 rounded-md border flex items-center justify-center shrink-0 ${
-                      isSelected || stop.status === 'Resolved'
+                      isSelected || stop.status === 'Pending Verification'
                         ? 'bg-primary-600 border-primary-600 text-white'
                         : 'border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900'
                     }`}
                   >
-                    {(isSelected || stop.status === 'Resolved') && (
+                    {(isSelected || stop.status === 'Pending Verification') && (
                       <CheckSquare className="h-4 w-4" />
                     )}
                   </button>
@@ -345,9 +352,9 @@ export function OfficerWorkOrderPage() {
                       <Badge variant="secondary" className="text-[10px]">
                         {stop.priority}
                       </Badge>
-                      {stop.status === 'Resolved' && (
+                      {stop.status === 'Pending Verification' && (
                         <Badge variant="success" className="text-[10px]">
-                          Resolved
+                          Pending Verification
                         </Badge>
                       )}
                     </div>
@@ -386,7 +393,7 @@ export function OfficerWorkOrderPage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              Batch Complete &amp; Resolve Selected Tickets ({selectedTicketIds.length})
+              Batch Complete &amp; Submit Selected Tickets ({selectedTicketIds.length})
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -423,6 +430,7 @@ export function OfficerWorkOrderPage() {
                 <textarea
                   id="wo-resolution-notes"
                   rows={2}
+                  maxLength={2000}
                   value={resolutionNotes}
                   onChange={(e) => setResolutionNotes(e.target.value)}
                   placeholder="Describe work completed across stops..."
@@ -440,7 +448,7 @@ export function OfficerWorkOrderPage() {
                 ) : (
                   <CheckCircle2 className="h-4 w-4" />
                 )}
-                Complete Work Order &amp; Resolve ({selectedTicketIds.length}) Ticket(s)
+                Complete Work Order &amp; Submit ({selectedTicketIds.length}) Ticket(s)
               </Button>
             </form>
           </CardContent>

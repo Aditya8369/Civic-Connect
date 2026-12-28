@@ -103,7 +103,7 @@ describe('resolutionChat Firebase Service', () => {
       expect(runtime.addedDocs).toHaveLength(0)
     })
 
-    it('encrypts message and writes to issues/{issueId}/messages and dispatches privacy-safe notification', async () => {
+    it('encrypts the message and leaves the notice to the Cloud Function', async () => {
       const result = await sendResolutionMessage({
         issueId: 'CMP-2026-1001',
         senderId: 'officer-99',
@@ -111,13 +111,11 @@ describe('resolutionChat Firebase Service', () => {
         senderName: 'Officer Rao',
         content: 'Worker is on-site at main junction. Call 9876543210 if needed.',
         quickActionType: 'worker_onsite',
-        recipientUid: 'citizen-42',
       })
 
       expect(result.id).toBeDefined()
-      expect(runtime.addedDocs.length).toBe(2)
+      expect(runtime.addedDocs.length).toBe(1)
 
-      // 1st doc: message in subcollection
       const messageDoc = runtime.addedDocs[0]
       expect(messageDoc.ref).toBe('issues/CMP-2026-1001/messages')
       expect(messageDoc.data.senderId).toBe('officer-99')
@@ -125,16 +123,6 @@ describe('resolutionChat Firebase Service', () => {
       expect(messageDoc.data.senderName).toBe('Officer Rao')
       expect(messageDoc.data.content.encrypted).toBe(true)
       expect(messageDoc.data.quickActionType).toBe('worker_onsite')
-
-      // 2nd doc: notification
-      const notifDoc = runtime.addedDocs[1]
-      expect(notifDoc.ref).toBe('notifications')
-      expect(notifDoc.data.recipientUid).toBe('citizen-42')
-      expect(notifDoc.data.recipientRole).toBe('citizen')
-      expect(notifDoc.data.issueId).toBe('CMP-2026-1001')
-      // Ensure phone number was never included in the notification text
-      expect(notifDoc.data.message).not.toContain('9876543210')
-      expect(notifDoc.data.message).toContain('CMP-2026-1001')
     })
   })
 

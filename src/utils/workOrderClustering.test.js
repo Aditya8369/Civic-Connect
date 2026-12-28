@@ -3,6 +3,7 @@ import {
   inferDepartmentFromIssue,
   optimizeRouteOrder,
   clusterPendingIssuesIntoWorkOrders,
+  MAX_WORK_ORDER_TICKETS,
 } from './workOrderClustering'
 
 describe('workOrderClustering', () => {
@@ -38,5 +39,25 @@ describe('workOrderClustering', () => {
     expect(ids).toContain('b')
     expect(ids).not.toContain('c')
     expect(ids).not.toContain('d')
+  })
+
+  it('keeps each order to one ward and within the ticket limit', () => {
+    const issues = Array.from({ length: MAX_WORK_ORDER_TICKETS + 3 }, (_, index) => ({
+      id: `t${index}`,
+      status: 'Pending',
+      priority: 'High',
+      category: 'Water Leakage',
+      wardId: index === 0 ? 'W2' : 'W1',
+      latitude: 28.61 + index * 0.0001,
+      longitude: 77.2,
+    }))
+    const orders = clusterPendingIssuesIntoWorkOrders(issues)
+    expect(orders.map((o) => [o.wardId, o.ticketIds.length])).toEqual([
+      ['W1', MAX_WORK_ORDER_TICKETS],
+      ['W1', 2],
+      ['W2', 1],
+    ])
+    expect(orders[1].stops.map((s) => s.order)).toEqual([1, 2])
+    expect(new Set(orders.flatMap((o) => o.ticketIds)).size).toBe(issues.length)
   })
 })

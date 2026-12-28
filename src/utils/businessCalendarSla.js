@@ -24,6 +24,75 @@ export const DEFAULT_MUNICIPAL_HOLIDAYS_2026 = Object.freeze([
   '2026-12-25', // Christmas
 ])
 
+export const DEFAULT_MUNICIPAL_HOLIDAYS_2027 = Object.freeze([
+  '2027-01-01', // New Year's Day
+  '2027-01-26', // Republic Day
+  '2027-03-22', // Holi
+  '2027-08-15', // Independence Day
+  '2027-10-02', // Gandhi Jayanti
+  '2027-10-29', // Diwali
+  '2027-12-25', // Christmas
+])
+
+export const DEFAULT_MUNICIPAL_HOLIDAYS_BY_YEAR = Object.freeze({
+  2026: DEFAULT_MUNICIPAL_HOLIDAYS_2026,
+  2027: DEFAULT_MUNICIPAL_HOLIDAYS_2027,
+})
+
+/**
+ * Merges default holidays for the requested years with optional municipality-specific overrides.
+ */
+export function getHolidaysForYears(years = [2026, 2027], customOverrides = []) {
+  const merged = new Set()
+  for (const year of Array.isArray(years) ? years : []) {
+    const list = DEFAULT_MUNICIPAL_HOLIDAYS_BY_YEAR[Number(year)]
+    if (Array.isArray(list)) {
+      for (const dateStr of list) merged.add(dateStr)
+    }
+  }
+  for (const dateStr of Array.isArray(customOverrides) ? customOverrides : []) {
+    if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+      merged.add(dateStr.trim())
+    }
+  }
+  return [...merged].sort()
+}
+
+/**
+ * Validates whether a timezone string is a recognized IANA timezone identifier.
+ */
+export function isValidTimeZone(timeZone) {
+  if (!timeZone || typeof timeZone !== 'string') return false
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: timeZone.trim() })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Returns the validated IANA timezone or falls back to 'UTC' with fallback metadata.
+ */
+export function resolveSafeTimeZone(timeZone) {
+  const trimmed = typeof timeZone === 'string' ? timeZone.trim() : ''
+  if (trimmed && isValidTimeZone(trimmed)) {
+    return { timeZone: trimmed, usedFallback: false }
+  }
+  return { timeZone: 'UTC', usedFallback: Boolean(trimmed && trimmed !== 'UTC') }
+}
+
+/**
+ * Checks whether a policy's holiday calendar explicitly covers the target date's year.
+ */
+export function isHolidayCalendarCovered(dateInput, policy = DEFAULT_SLA_POLICY) {
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput)
+  if (Number.isNaN(date.getTime())) return false
+  const yearPrefix = `${date.getUTCFullYear()}-`
+  const holidays = Array.isArray(policy?.holidays) ? policy.holidays : []
+  return holidays.some((h) => typeof h === 'string' && h.startsWith(yearPrefix))
+}
+
 /**
  * Default standard working week: Mon-Fri 09:00-18:00 (9h/day), Sat 09:00-13:00 (4h), Sun Closed.
  */

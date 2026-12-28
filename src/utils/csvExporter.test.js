@@ -6,9 +6,11 @@ vi.mock('@/firebase/services', () => ({ db: {} }))
 import {
   COMPLAINT_CSV_HEADERS,
   buildComplaintsCsv,
+  buildComplaintsCsvChunks,
   buildComplaintsCsvFilename,
   complaintToCsvRow,
   exportComplaintsToCSV,
+  exportComplaintsToCSVChunked,
 } from './csvExporter'
 import { getDisplayId } from '@/firebase/complaintId'
 import { parseCsv } from './testSupport/parseCsv'
@@ -320,5 +322,42 @@ describe('exportComplaintsToCSV', () => {
       revokeObjectURL: vi.fn(),
     })
     expect(() => exportComplaintsToCSV([complaint()])).toThrow('no blob url')
+  })
+})
+
+describe('chunked async CSV export (#711)', () => {
+  it('matches synchronous buildComplaintsCsv output byte-for-byte and emits progress', async () => {
+    const rows = [
+      complaint({ complaintId: 'CMP-1', title: '=CMD|calc' }),
+      complaint({ complaintId: 'CMP-2', title: '@SUM(A1)' }),
+      complaint({ complaintId: 'CMP-3', department: '' }),
+    ]
+    const progress = []
+    const chunks = await buildComplaintsCsvChunks(rows, 'en', {
+      chunkSize: 2,
+      onProgress: (p) => progress.push(p),
+    })
+
+    expect(chunks.join('')).toBe(buildComplaintsCsv(rows, 'en'))
+    expect(progress).toEqual([
+      { processed: 2, total: 3 },
+      { processed: 3, total: 3 },
+    ])
+  })
+
+  it('supports optional column projection and aborts cleanly via AbortSignal', async () => {
+    const rows = [complaint({ complaintId: 'CMP-10', priority: 'Urgent', wardId: 'WARD-04' })]
+    const chunks = await buildComplaintsCsvChunks(rows, 'en', {
+      columns: ['Tracking ID', 'Priority', 'Ward ID'],
+    })
+    expect(parseCsv(chunks.join(''))).toEqual([
+      ['Tracking ID', 'Priority', 'Ward ID'],
+      ['CMP-10', 'Urgent', 'WARD-04'],
+    ])
+
+    const controller = new AbortController()
+    controller.abort()
+    const res = await exportComplaintsToCSVChunked(rows, 'en', { signal: controller.signal })
+    expect(res).toEqual({ exportedCount: 0, aborted: true })
   })
 })

@@ -12,6 +12,104 @@
 
 export const OCR_TIMEOUT_MS = 5_000
 export const OCR_LANGUAGE = 'eng'
+export const OCR_WORKER_IDLE_MS = 60_000
+
+export const LOCALE_TO_OCR_LANGUAGE = Object.freeze({
+  en: 'eng',
+  'en-us': 'eng',
+  'en-in': 'eng',
+  hi: 'hin',
+  'hi-in': 'hin',
+  mr: 'mar',
+  'mr-in': 'mar',
+  ta: 'tam',
+  'ta-in': 'tam',
+  te: 'tel',
+  'te-in': 'tel',
+  bn: 'ben',
+  'bn-in': 'ben',
+  es: 'spa',
+  'es-es': 'spa',
+})
+
+/**
+ * Maps a CivicConnect UI or speech locale to a Tesseract language pack identifier.
+ */
+export function mapLocaleToOcrLanguage(locale = 'en', { includeEnglishFallback = false } = {}) {
+  const clean = String(locale || '').trim().toLowerCase()
+  const base = clean.split('-')[0]
+  const code = LOCALE_TO_OCR_LANGUAGE[clean] || LOCALE_TO_OCR_LANGUAGE[base] || OCR_LANGUAGE
+  if (includeEnglishFallback && code !== 'eng') {
+    return `${code}+eng`
+  }
+  return code
+}
+
+/**
+ * Reference-counted idle-TTL eviction controller for the shared Tesseract WASM worker.
+ */
+export function createIdleWorkerEvictor({ onEvict, idleMs = OCR_WORKER_IDLE_MS } = {}) {
+  let activeCount = 0
+  let timer = null
+
+  const cancel = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  return {
+    beginTask() {
+      activeCount += 1
+      cancel()
+    },
+    endTask() {
+      activeCount = Math.max(0, activeCount - 1)
+      if (activeCount === 0 && typeof onEvict === 'function') {
+        cancel()
+        timer = setTimeout(() => {
+          timer = null
+          if (activeCount === 0) onEvict()
+        }, idleMs)
+      }
+    },
+    getActiveCount() {
+      return activeCount
+    },
+    cancel,
+  }
+}
+
+/**
+ * Races an OCR operation against an AbortSignal so switching photos mid-scan cancels cleanly.
+ */
+export function raceWithAbortSignal(promise, signal) {
+  if (!signal) return promise
+  if (signal.aborted) {
+    const err = new Error('OCR scan cancelled.')
+    err.name = 'AbortError'
+    return Promise.reject(err)
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error('OCR scan cancelled.')
+      err.name = 'AbortError'
+      reject(err)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+    )
+  })
+}
 export const OCR_MIN_CONFIDENCE = 30
 export const OCR_STRONG_CONFIDENCE = 60
 export const OCR_MAX_UPSCALE = 4
@@ -1691,6 +1789,11 @@ export default {
   buildOCRSuggestions,
   OCR_TIMEOUT_MS,
   OCR_LANGUAGE,
+  OCR_WORKER_IDLE_MS,
+  LOCALE_TO_OCR_LANGUAGE,
+  mapLocaleToOcrLanguage,
+  createIdleWorkerEvictor,
+  raceWithAbortSignal,
   OCR_MIN_CONFIDENCE,
   OCR_STRONG_CONFIDENCE,
   OCR_MAX_UPSCALE,

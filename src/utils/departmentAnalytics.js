@@ -32,12 +32,19 @@ function groupMetrics(complaints, field) {
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(complaint)
   }
-  return Array.from(groups, ([name, items]) => ({
-    name,
-    total: items.length,
-    resolved: items.filter((item) => String(item.status || '').toLowerCase() === 'resolved').length,
-    pending: items.filter((item) => ['pending', 'in progress', 'reopened', 'pending verification', 'disputed'].includes(String(item.status || '').toLowerCase())).length,
-  })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+
+  return Array.from(groups, ([name, items]) => {
+    const resolved = items.filter((item) => String(item.status || '').toLowerCase() === 'resolved').length
+    const pending = items.filter((item) => ['pending', 'in progress', 'reopened', 'pending verification', 'disputed'].includes(String(item.status || '').toLowerCase())).length
+
+    return {
+      name,
+      total: items.length,
+      resolved,
+      pending,
+      backlogRate: Math.round(pending / items.length * 1000) / 10,
+    }
+  }).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
 }
 
 export function calculateDepartmentAnalytics(complaints = []) {
@@ -55,6 +62,7 @@ export function calculateDepartmentAnalytics(complaints = []) {
     total: records.length,
     resolved: resolved.length,
     pending: pending.length,
+    backlogRate: records.length ? Math.round(pending.length / records.length * 1000) / 10 : null,
     reopened: null,
     resolutionRate: records.length ? Math.round(resolved.length / records.length * 1000) / 10 : null,
     reopenedRate: null,

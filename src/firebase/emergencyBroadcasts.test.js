@@ -180,6 +180,20 @@ describe('emergency broadcasts', () => {
       expect(radiusAlert.targetCenter).toEqual({ lat: 28.6139, lng: 77.209 })
     })
 
+    it('stores polygon points as objects, because Firestore rejects nested arrays', () => {
+      const alert = (targetPolygon) =>
+        normalizeEmergencyBroadcast({ title: 'T', message: 'M', targetType: 'polygon', targetPolygon })
+      const stored = alert([[28.61, 77.2], [28.62, 77.2], [28.62, 77.22]])
+
+      expect(stored.targetPolygon).toEqual([
+        { lat: 28.61, lng: 77.2 },
+        { lat: 28.62, lng: 77.2 },
+        { lat: 28.62, lng: 77.22 },
+      ])
+      expect(alert(stored.targetPolygon).targetPolygon).toEqual(stored.targetPolygon)
+      expect(alert([[28.61, 77.2], [28.62, 77.2], ['bad', 77.22]])).toBeNull()
+    })
+
     it('determines whether a citizen is inside a broadcast geofence', () => {
       const connaughtPlace = { lat: 28.6139, lng: 77.209 }
       const farAway = { lat: 28.7041, lng: 77.1025 }

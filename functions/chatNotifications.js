@@ -49,10 +49,13 @@ export async function handleResolutionChatMessage(snapshot, context = {}, option
 
     // Lookup issue to resolve the other party
     let recipientUid = data.recipientUid || null
+    // Chat uses the document ID; people know the complaint by its complaintId.
+    let displayId = issueId
     try {
       const issueDoc = await firestore.collection('issues').doc(issueId).get()
       if (issueDoc.exists) {
         const issueData = issueDoc.data() || {}
+        displayId = issueData.complaintId || issueId
         if (!recipientUid) {
           recipientUid =
             senderRole === 'citizen'
@@ -95,14 +98,14 @@ export async function handleResolutionChatMessage(snapshot, context = {}, option
 
     // Generic body preserving complete privacy (no phone numbers, IDs, or email addresses)
     const body = sanitizePrivacyText(
-      `New resolution update regarding complaint #${issueId}.`
+      `New resolution update regarding complaint #${displayId}.`
     )
 
     const notificationPayload = {
       recipientUid,
       recipientRole: senderRole === 'citizen' ? 'admin' : 'citizen',
       senderUid: senderId,
-      issueId,
+      issueId: displayId,
       type: 'resolution_chat',
       title,
       message: body,

@@ -172,3 +172,65 @@ it('buildComplaintEvent properly formats events for all lifecycle actions', () =
 })
 
 
+
+it('accepts legacy events when no chained metadata exists', async () => {
+  const events = [
+    { action: 'Complaint created', actorUid: 'user-1' },
+    { action: 'Status changed', actorUid: 'admin-1' },
+  ]
+
+  const result = await verifyAuditChain(events)
+
+  expect(result.valid).toBe(true)
+  expect(result.status).toBe('legacy')
+  expect(result.legacyCount).toBe(2)
+  expect(result.verifiedCount).toBe(0)
+  expect(result.errors).toEqual([])
+})
+
+it('rejects legacy-only events when metadata expects chained events', async () => {
+  const events = [
+    { action: 'Complaint created', actorUid: 'user-1' },
+    { action: 'Status changed', actorUid: 'admin-1' },
+  ]
+
+  const result = await verifyAuditChain(events, {
+    auditEventCount: 2,
+    auditChainHeadHash: GENESIS_AUDIT_HASH,
+  })
+
+  expect(result.valid).toBe(false)
+  expect(result.status).toBe('tampered')
+  expect(result.brokenAtIndex).toBe(0)
+  expect(result.errors).toContain(
+    'Missing chained audit events: complaint metadata expects 2, found 0'
+  )
+})
+
+it('rejects legacy-only events when a non-genesis chain head exists', async () => {
+  const events = [
+    { action: 'Complaint created', actorUid: 'user-1' },
+  ]
+  const expectedHash = 'a'.repeat(64)
+
+  const result = await verifyAuditChain(events, expectedHash)
+
+  expect(result.valid).toBe(false)
+  expect(result.status).toBe('tampered')
+  expect(result.expectedHeadHash).toBe(expectedHash)
+  expect(result.errors).toContain(
+    'Chain head exists but no cryptographically chained events were found'
+  )
+})
+
+it('accepts legacy-only events with a genesis chain head', async () => {
+  const events = [
+    { action: 'Complaint created', actorUid: 'user-1' },
+  ]
+
+  const result = await verifyAuditChain(events, GENESIS_AUDIT_HASH)
+
+  expect(result.valid).toBe(true)
+  expect(result.status).toBe('legacy')
+  expect(result.errors).toEqual([])
+})

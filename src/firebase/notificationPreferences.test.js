@@ -4,8 +4,10 @@ import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { db } from './services'
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
+  flushPendingNotificationPreferences,
   loadNotificationPreferences,
   saveNotificationPreferences,
+  subscribeNotificationPreferences,
 } from './notificationPreferences'
 
 vi.mock('firebase/firestore', () => ({
@@ -193,5 +195,48 @@ describe('notification preferences', () => {
     await expect(
       saveNotificationPreferences(null, { sound: false })
     ).rejects.toThrow('A signed-in user is required')
+  })
+
+  it('marks pendingSync on offline save, prevents stale server overwrite, and flushes later (#712)', async () => {
+    localStorage.setItem(storageKey, JSON.stringify({ sound: true, push: false, emailDigest: true }))
+    setDoc.mockRejectedValueOnce(new Error('offline'))
+
+    // Reuses localStorage -> zero redundant getDoc() call
+    const saved = await saveNotificationPreferences(uid, { sound: false })
+    expect(getDoc).not.toHaveBeenCalled()
+    expect(saved.sound).toBe(false)
+
+    // Subsequent load preserves dirty local value instead of overwriting with stale server value
+    getDoc.mockResolvedValue({
+      exists: () => true,
+      data: () => ({ notificationPreferences: { sound: true, push: false, emailDigest: true } }),
+    })
+    const loaded = await loadNotificationPreferences(uid)
+    expect(loaded.sound).toBe(false)
+    expect(getDoc).not.toHaveBeenCalled()
+
+    // Flush clears pendingSync on success
+    setDoc.mockResolvedValueOnce(undefined)
+    const flushed = await flushPendingNotificationPreferences(uid)
+    expect(flushed).toMatchObject({ flushed: true, preferences: { sound: false, push: false, emailDigest: true } })
+
+    const secondFlush = await flushPendingNotificationPreferences(uid)
+    expect(secondFlush).toEqual({ flushed: false, reason: 'clean' })
+  })
+
+  it('propagates cross-tab storage updates via subscribeNotificationPreferences (#712)', () => {
+    const listeners = new Map()
+    vi.stubGlobal('window', {
+      addEventListener: (ev, fn) => listeners.set(ev, fn),
+      removeEventListener: (ev) => listeners.delete(ev),
+    })
+
+    const onChange = vi.fn()
+    const unsubscribe = subscribeNotificationPreferences(uid, onChange)
+    listeners.get('storage')({ key: storageKey, newValue: JSON.stringify({ sound: false, push: true, emailDigest: false }) })
+    expect(onChange).toHaveBeenCalledWith({ sound: false, push: true, emailDigest: false })
+
+    unsubscribe()
+    expect(listeners.size).toBe(0)
   })
 })

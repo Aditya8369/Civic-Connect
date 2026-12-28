@@ -243,13 +243,28 @@ export async function verifyAuditChain(events = [], complaintOrHeadHash = null) 
   )
 
   if (chainedEvents.length === 0) {
+    const errors = []
+
+    if (expectedEventCount !== null && expectedEventCount > 0) {
+      errors.push(
+        `Missing chained audit events: complaint metadata expects ${expectedEventCount}, found 0`
+      )
+    }
+
+    if (expectedHeadHash && expectedHeadHash !== GENESIS_AUDIT_HASH) {
+      errors.push('Chain head exists but no cryptographically chained events were found')
+    }
+
     return {
-      valid: true,
-      status: 'legacy',
+      valid: errors.length === 0,
+      status: errors.length > 0 ? 'tampered' : 'legacy',
       verifiedCount: 0,
       legacyCount: legacyEvents.length,
       headHash: expectedHeadHash || null,
-      errors: [],
+      expectedHeadHash,
+      expectedEventCount,
+      brokenAtIndex: errors.length > 0 ? 0 : null,
+      errors,
     }
   }
 

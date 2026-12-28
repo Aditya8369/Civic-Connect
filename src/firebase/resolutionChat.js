@@ -1,14 +1,13 @@
 /**
  * Threaded Citizen-to-Officer Resolution Chat Channel Firebase Service
- * Manages encrypted real-time messages in subcollection `issues/{issueId}/messages`
- * and dispatches privacy-preserving notifications.
+ * Manages encrypted real-time messages in subcollection `issues/{issueId}/messages`.
+ * The `onResolutionMessageCreated` Cloud Function sends the notice to the other party.
  */
 
 import {
   collection,
   doc,
   addDoc,
-  updateDoc,
   query,
   orderBy,
   onSnapshot,
@@ -74,7 +73,7 @@ export const QUICK_ACTION_PROMPTS = {
 
 /**
  * Sends a message in the resolution chat channel sub-collection.
- * Protects PII, encrypts content, and queues a privacy-safe in-app notification.
+ * Protects PII and encrypts content.
  */
 export async function sendResolutionMessage({
   issueId,
@@ -83,8 +82,6 @@ export async function sendResolutionMessage({
   senderName = 'User',
   content,
   quickActionType = null,
-  recipientUid = null,
-  recipientRole = null,
   customDb = db,
 }) {
   if (!issueId) throw new Error('issueId is required')
@@ -119,33 +116,6 @@ export async function sendResolutionMessage({
   }
 
   const docRef = await addDoc(messagesRef, messageData)
-
-  // Dispatch privacy-preserving in-app notification to the other party
-  try {
-    const determinedRecipientRole =
-      recipientRole || (senderRole === 'citizen' ? 'admin' : 'citizen')
-    const notifTitle =
-      senderRole === 'citizen'
-        ? 'New Citizen Resolution Message'
-        : 'New Municipal Officer Message'
-
-    const notificationsRef = collection(customDb, 'notifications')
-    await addDoc(notificationsRef, {
-      recipientUid: recipientUid || null,
-      recipientRole: determinedRecipientRole,
-      senderUid: senderId,
-      issueId,
-      type: 'resolution_chat',
-      title: notifTitle,
-      // Strictly generic message preview; phone numbers and emails are never exposed
-      message: `New message regarding complaint #${issueId}.`,
-      read: false,
-      createdAt: serverTimestamp(),
-    })
-  } catch (notifErr) {
-    // Non-fatal: do not block message sending if notification fails
-    console.warn('[ResolutionChat] Notification dispatch non-fatal failure:', notifErr)
-  }
 
   return { id: docRef.id, ...messageData, decryptedContent: cleanContent }
 }

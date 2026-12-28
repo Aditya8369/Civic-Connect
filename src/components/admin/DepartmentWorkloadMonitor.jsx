@@ -34,6 +34,9 @@ export function DepartmentWorkloadMonitor({
       isHighRisk: score?.isHighRisk ?? false,
     }
   })
+  const highRiskDepartments = workload.filter(
+    (item) => item.isOverCapacity || item.isHighRisk
+  ).length
   const maxCount = Math.max(...workload.map(({ count }) => count), 1)
 
   return (
@@ -52,6 +55,12 @@ export function DepartmentWorkloadMonitor({
             {t('noAssignedOpenTickets')}
           </div>
         ) : (
+          <div
+            data-testid="high-risk-summary"
+            className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
+          >
+            High-risk departments: {highRiskDepartments}
+          </div>
           <div className="space-y-5">
             {workload.map((item) => {
               const {
@@ -120,3 +129,4 @@ export function DepartmentWorkloadMonitor({
     </Card>
   )
 }
+

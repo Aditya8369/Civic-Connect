@@ -773,7 +773,7 @@ export function isPointInBroadcastGeofence(point, broadcast) {
       }
     }
     if (Array.isArray(broadcast.targetPolygon) && broadcast.targetPolygon.length >= 3) {
-      const ring = broadcast.targetPolygon.map(([lat, lng]) => [lng, lat])
+      const ring = broadcast.targetPolygon.map(parseCoordinates).map(({ lat, lng }) => [lng, lat])
       return pointInPolygon(coords, { type: 'Polygon', coordinates: [ring] })
     }
     return false
@@ -789,7 +789,7 @@ export function isPointInBroadcastGeofence(point, broadcast) {
 
   if (targetType === 'polygon') {
     if (Array.isArray(broadcast.targetPolygon) && broadcast.targetPolygon.length >= 3) {
-      const ring = broadcast.targetPolygon.map(([lat, lng]) => [lng, lat])
+      const ring = broadcast.targetPolygon.map(parseCoordinates).map(({ lat, lng }) => [lng, lat])
       return pointInPolygon(coords, { type: 'Polygon', coordinates: [ring] })
     }
     return false
