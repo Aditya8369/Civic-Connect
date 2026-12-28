@@ -18,6 +18,8 @@ describe('department analytics', () => {
     expect(result.total).toBe(3)
     expect(result.resolved).toBe(1)
     expect(result.pending).toBe(2)
+    expect(result.backlogRate).toBe(66.7)
+    expect(result.departments[0].backlogRate).toBe(50)
     expect(result.reopened).toBeNull()
     expect(result.resolutionRate).toBe(33.3)
     expect(result.reopenedRate).toBeNull()
@@ -27,6 +29,7 @@ describe('department analytics', () => {
 
   it('handles empty and incomplete datasets safely', () => {
     expect(calculateDepartmentAnalytics([]).resolutionRate).toBeNull()
+    expect(calculateDepartmentAnalytics([]).backlogRate).toBeNull()
     expect(calculateDepartmentAnalytics([null, {}, { status: 'Resolved' }]).averageResolutionHours).toBeNull()
   })
 
