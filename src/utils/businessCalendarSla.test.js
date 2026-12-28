@@ -3,8 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SLA_POLICY,
   DEFAULT_SLA_POLICY_VERSION,
+  getHolidaysForYears,
   getSlaPolicy,
+  isHolidayCalendarCovered,
+  isValidTimeZone,
   registerSlaPolicy,
+  resolveSafeTimeZone,
   isHoliday,
   isWorkingTime,
   calculateBusinessDeadline,
@@ -268,6 +272,42 @@ describe('businessCalendarSla (Issue #282)', () => {
         now: createdMs + 50 * 3600000,
       })
       expect(eligible).toHaveLength(0)
+    })
+  })
+
+  describe('Multi-year rolling holiday calendar & IANA timezone validation (#710)', () => {
+    it('merges 2026 and 2027 holiday calendars with custom municipality overrides', () => {
+      const merged = getHolidaysForYears([2026, 2027], ['2027-05-01', 'invalid-date'])
+      expect(merged).toContain('2026-01-26')
+      expect(merged).toContain('2027-01-01')
+      expect(merged).toContain('2027-05-01')
+      expect(merged).not.toContain('invalid-date')
+    })
+
+    it('detects whether a policy holiday list covers the target year', () => {
+      expect(isHolidayCalendarCovered('2026-12-30T10:00:00Z', DEFAULT_SLA_POLICY)).toBe(true)
+      expect(isHolidayCalendarCovered('2027-01-02T10:00:00Z', DEFAULT_SLA_POLICY)).toBe(false)
+
+      const rollingPolicy = { ...DEFAULT_SLA_POLICY, holidays: getHolidaysForYears([2026, 2027]) }
+      expect(isHolidayCalendarCovered('2027-01-02T10:00:00Z', rollingPolicy)).toBe(true)
+    })
+
+    it('validates IANA timezones and falls back safely to UTC', () => {
+      expect(isValidTimeZone('Asia/Kolkata')).toBe(true)
+      expect(isValidTimeZone('America/New_York')).toBe(true)
+      expect(isValidTimeZone('Mars/Olympus_Mons')).toBe(false)
+      expect(resolveSafeTimeZone('Asia/Kolkata')).toEqual({ timeZone: 'Asia/Kolkata', usedFallback: false })
+      expect(resolveSafeTimeZone('Bad/Zone')).toEqual({ timeZone: 'UTC', usedFallback: true })
+    })
+
+    it('rolls SLA deadlines cleanly across 2026-12-31 into 2027 skipping New Year Day', () => {
+      const rollingPolicy = {
+        ...DEFAULT_SLA_POLICY,
+        holidays: getHolidaysForYears([2026, 2027]),
+      }
+      // Thu 2026-12-31 17:00 UTC + 2 business hours -> 1h Thu + skip Fri 2027-01-01 holiday -> Sat 2027-01-02 10:00 UTC
+      const deadline = calculateBusinessDeadline('2026-12-31T17:00:00Z', 2, rollingPolicy)
+      expect(deadline.toISOString()).toBe('2027-01-02T10:00:00.000Z')
     })
   })
 })
