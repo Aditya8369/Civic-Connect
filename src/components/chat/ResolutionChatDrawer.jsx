@@ -44,6 +44,7 @@ export function ResolutionChatDrawer({
   }, [onClose])
 
   const complaintId = complaint?.complaintId || complaint?.id || ''
+  const issueId = complaint?.id || ''
   const isOfficerOrAdmin =
     currentUser?.role === 'admin' ||
     currentUser?.role === 'officer' ||
@@ -56,11 +57,11 @@ export function ResolutionChatDrawer({
 
   // Subscribe to real-time messages
   useEffect(() => {
-    if (!isOpen || !complaintId) return
+    if (!isOpen || !issueId) return
 
     setLoading(true)
     const unsubscribe = subscribeToResolutionChat(
-      complaintId,
+      issueId,
       (fetchedMessages) => {
         setMessages(fetchedMessages)
         setLoading(false)
@@ -72,7 +73,7 @@ export function ResolutionChatDrawer({
             .map((m) => m.id)
 
           if (unreadIds.length > 0) {
-            void markResolutionMessagesAsRead(complaintId, unreadIds, currentUser.uid)
+            void markResolutionMessagesAsRead(issueId, unreadIds, currentUser.uid)
           }
         }
       },
@@ -85,7 +86,7 @@ export function ResolutionChatDrawer({
     return () => {
       unsubscribe()
     }
-  }, [isOpen, complaintId, currentUser?.uid])
+  }, [isOpen, issueId, currentUser?.uid])
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -227,20 +228,13 @@ export function ResolutionChatDrawer({
 
     setSending(true)
     try {
-      const recipientUid =
-        currentRole === 'citizen'
-          ? complaint?.assignedOfficerId || null
-          : complaint?.reportedBy || null
-
       await sendResolutionMessage({
-        issueId: complaintId,
+        issueId,
         senderId: currentUser.uid,
         senderRole: currentRole,
         senderName: currentUser.displayName || (currentRole === 'officer' ? 'Municipal Officer' : 'Citizen'),
         content: trimmed,
         quickActionType: quickType,
-        recipientUid,
-        recipientRole: currentRole === 'citizen' ? 'admin' : 'citizen',
       })
 
       setInputText('')

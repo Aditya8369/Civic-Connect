@@ -73,6 +73,7 @@ import {
 describe('workOrders atomic dispatch & bounded subscriptions', () => {
   beforeEach(() => {
     mockState.docs.clear()
+    mockState.docs.set('officers/officer-9', { name: 'Crew Alpha', department: 'Roads', active: true })
     mockState.writes = []
     mockState.autoId = 0
     mockState.lastQueryConstraints = []
@@ -107,6 +108,7 @@ describe('workOrders atomic dispatch & bounded subscriptions', () => {
     expect(mockState.writes.filter((w) => w.op === 'set' && w.path.startsWith('workOrders/'))).toHaveLength(1)
     expect(mockState.writes.filter((w) => w.op === 'update' && w.path.startsWith('issues/'))).toHaveLength(2)
     expect(mockState.writes.filter((w) => w.op === 'set' && w.path.includes('/events/'))).toHaveLength(2)
+    expect(mockState.writes.find((w) => w.path === 'officers/officer-9').data).toMatchObject({ activeComplaints: 2 })
     expect(mockState.writes.filter((w) => w.op === 'set' && w.path.startsWith('notifications/'))).toHaveLength(3)
   })
 

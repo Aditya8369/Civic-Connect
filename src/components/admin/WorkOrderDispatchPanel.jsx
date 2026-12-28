@@ -16,6 +16,7 @@ import { useAuth } from '@/hooks/useAuth'
 import {
   clusterPendingIssuesIntoWorkOrders,
   buildWorkOrderNavigationUrls,
+  normalizeDepartmentName,
 } from '@/utils/workOrderClustering'
 import { createWorkOrder, subscribeWorkOrders } from '@/firebase/workOrders'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -72,14 +73,15 @@ export function WorkOrderDispatchPanel({ complaints = [] }) {
       return
     }
 
-    // Auto-match first available officer in matching department if possible
+    // Officers can only work on tickets in their own ward; prefer the matching department.
     const enriched = clusters.map((cluster) => {
-      const matchedOfficer = officers.find(
-        (o) =>
-          o.active !== false &&
-          (!o.department ||
-            o.department.toLowerCase() === cluster.department.toLowerCase())
-      ) || officers.find((o) => o.active !== false)
+      const available = officers.filter(
+        (o) => o.active !== false && o.department && (o.wardId ?? null) === cluster.issueWardId
+      )
+      const matchedOfficer =
+        available.find(
+          (o) => normalizeDepartmentName(o.department) === normalizeDepartmentName(cluster.department)
+        ) || available[0]
 
       return {
         ...cluster,

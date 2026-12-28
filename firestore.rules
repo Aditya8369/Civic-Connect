@@ -813,6 +813,23 @@ service cloud.firestore {
           );
         }
 
+        // AES-GCM envelope from encryptChatMessageV2. The size fits 5000 characters in any script.
+        function isEncryptedContent(content) {
+          return content is map &&
+                 content.keys().hasOnly([
+                   'ciphertext', 'iv', 'algorithm', 'encrypted', 'piiRedacted', 'keyEpoch', 'version'
+                 ]) &&
+                 content.ciphertext is string &&
+                 content.ciphertext.size() >= 24 && content.ciphertext.size() <= 20024 &&
+                 content.ciphertext.matches('^[A-Za-z0-9+/]+={0,2}$') &&
+                 content.iv is string && content.iv.matches('^[A-Za-z0-9+/]{16}$') &&
+                 content.algorithm == 'AES-256-GCM' &&
+                 content.encrypted == true &&
+                 content.piiRedacted is bool &&
+                 content.keyEpoch is int && content.keyEpoch >= 1 &&
+                 content.version == 2;
+        }
+
         function isValidMessageCreate() {
           let data = request.resource.data;
           let allowedRoles = ['citizen', 'officer', 'admin'];
@@ -838,7 +855,7 @@ service cloud.firestore {
                  (data.senderRole != 'officer' || isAssignedOfficer || isAdmin()) &&
                  (data.senderRole != 'citizen' || isReporter || isAdmin()) &&
                  isNonEmptyString(data.senderName, 100) &&
-                 isNonEmptyString(data.content, 5000) &&
+                 (isNonEmptyString(data.content, 5000) || isEncryptedContent(data.content)) &&
                  (data.get('quickActionType', null) == null || data.quickActionType in allowedQuickActions) &&
                  data.readBy is list &&
                  data.readBy.hasOnly([request.auth.uid]) &&
@@ -892,14 +909,14 @@ service cloud.firestore {
                data.senderUid == request.auth.uid &&
                data.read == false &&
                data.createdAt == request.time &&
-               data.recipientRole in ['admin', 'citizen'] &&
+               data.recipientRole in ['admin', 'citizen', 'officer'] &&
                data.type in ['new_complaint', 'status_update', 'department_assigned', 'emergency', 'sla_escalation'] &&
                data.get('priority', 'normal') in ['normal', 'high', 'critical'] &&
                isNonEmptyString(data.issueId, 40) &&
                isNonEmptyString(data.title, 200) &&
                isNonEmptyString(data.message, 1000) &&
                // Admin-desk notices are broadcast (no recipientUid); a direct
-               // citizen notice must name exactly one recipient.
+               // citizen or officer notice must name exactly one recipient.
                (data.recipientRole == 'admin'
                  ? data.get('recipientUid', null) == null
                  : (data.get('recipientUid', null) is string &&
@@ -911,7 +928,7 @@ service cloud.firestore {
                   (resource.data.get('recipientUid', null) == request.auth.uid ||
                    (resource.data.get('recipientRole', null) == 'admin' && isAdmin()));
 
-      // Citizens can only notify admin desk. Officers can notify citizens on status updates. Administrators can notify specific citizen recipients.
+      // Citizens can only notify admin desk. Officers can notify citizens on status updates. Administrators can notify specific citizens and officers.
       allow create: if isAuthenticated() &&
                     isValidNotificationCreate() &&
                     (isAdmin() ||
@@ -969,15 +986,57 @@ service cloud.firestore {
 
     // Emergency broadcasts (/broadcasts/{broadcastId})
     match /broadcasts/{broadcastId} {
+      function isValidPoint(point) {
+        return point is map &&
+               point.keys().hasOnly(['lat', 'lng']) &&
+               point.lat is number && point.lat >= -90 && point.lat <= 90 &&
+               point.lng is number && point.lng >= -180 && point.lng <= 180;
+      }
+
+      function isValidPolygon(points) {
+        return points is list && points.size() >= 3 && points.size() <= 500;
+      }
+
+      function isValidWard(ward) {
+        return ward is map &&
+               ward.keys().hasOnly(['wardId', 'wardName', 'zoneName']) &&
+               isNonEmptyString(ward.wardId, 50) &&
+               isOptionalString(ward.get('wardName', null), 100) &&
+               isOptionalString(ward.get('zoneName', null), 100);
+      }
+
+      // Each target type may only carry its own fields.
+      function isValidTarget(data) {
+        let type = data.get('targetType', 'citywide');
+        let hasCenter = data.keys().hasAny(['targetCenter']);
+        let hasPolygon = data.keys().hasAny(['targetPolygon']);
+        return type in ['citywide', 'ward', 'radius', 'polygon'] &&
+               data.keys().hasAny(['targetWard']) == (type == 'ward') &&
+               data.keys().hasAny(['targetRadius']) == (type == 'radius') &&
+               (type != 'citywide' || (!hasCenter && !hasPolygon)) &&
+               (type != 'ward' || isValidWard(data.targetWard)) &&
+               (type != 'radius' ||
+                 (hasCenter && !hasPolygon && data.targetRadius is number &&
+                  data.targetRadius >= 100 && data.targetRadius <= 50000)) &&
+               (type != 'polygon' || hasPolygon) &&
+               (!hasCenter || isValidPoint(data.targetCenter)) &&
+               (!hasPolygon || isValidPolygon(data.targetPolygon));
+      }
+
       function isValidBroadcastCreate() {
         let data = request.resource.data;
         return data.keys().hasOnly([
                  'title', 'message', 'severity', 'active',
-                 'createdAt', 'createdBy'
+                 'createdAt', 'createdBy', 'expiresAt', 'geohash', 'geohashes',
+                 'targetType', 'targetWard', 'targetCenter', 'targetRadius', 'targetPolygon'
                ]) &&
+               isValidTarget(data) &&
+               (!data.keys().hasAny(['expiresAt']) || data.expiresAt > request.time) &&
+               (!data.keys().hasAny(['geohash']) || data.geohash.matches('^[0-9b-hjkmnp-z]{7}$')) &&
+               data.get('geohashes', []) is list && data.get('geohashes', []).size() <= 4 &&
                isNonEmptyString(data.title, 120) &&
                isNonEmptyString(data.message, 600) &&
-               data.severity in ['info', 'warning', 'critical'] &&
+               data.severity in ['info', 'warning', 'emergency', 'critical'] &&
                data.active == true &&
                data.createdAt == request.time &&
                data.get('createdBy', request.auth.uid) == request.auth.uid;
@@ -986,6 +1045,65 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create: if isAdmin() && isValidBroadcastCreate();
       allow update, delete: if isAdmin();
+    }
+
+    // Field crew work orders (/workOrders/{workOrderId})
+    // Admins manage them. The assigned officer reports progress and completes them.
+    match /workOrders/{workOrderId} {
+      function isAssignedCrew() {
+        return isOfficer() && resource.data.get('assignedCrewId', null) == request.auth.uid;
+      }
+
+      function isValidWorkOrder() {
+        let data = request.resource.data;
+        return data.status in ['Draft', 'Dispatched', 'In Progress', 'Completed'] &&
+               data.get('assignedCrewId', '') is string &&
+               data.ticketIds is list &&
+               data.stops is list &&
+               data.updatedAt == request.time;
+      }
+
+      function isCrewProgress(changed) {
+        let data = request.resource.data;
+        return changed.hasOnly(['status', 'fieldProgressStatus', 'stops', 'updatedAt']) &&
+               (!changed.hasAny(['status']) || data.status == 'In Progress') &&
+               (!changed.hasAny(['fieldProgressStatus']) ||
+                 data.fieldProgressStatus in ['En Route', 'On-Site', 'Work In Progress']);
+      }
+
+      function isCrewCompletion(changed) {
+        let data = request.resource.data;
+        return changed.hasOnly([
+                 'status', 'fieldProgressStatus', 'stops', 'updatedAt',
+                 'resolutionNotes', 'resolutionProof', 'completedBy', 'completedAt'
+               ]) &&
+               data.status == 'Completed' &&
+               data.fieldProgressStatus == 'Completed' &&
+               isNonEmptyString(data.resolutionNotes, 2000) &&
+               data.resolutionProof.path.matches('^complaint-resolution-proof/.*') &&
+               isNonEmptyString(data.resolutionProof.downloadUrl, 2048) &&
+               data.completedBy == request.auth.uid &&
+               data.completedAt == request.time;
+      }
+
+      function isCrewUpdate() {
+        let data = request.resource.data;
+        let changed = data.diff(resource.data).affectedKeys();
+        return isAssignedCrew() &&
+               resource.data.status != 'Completed' &&
+               data.updatedAt == request.time &&
+               data.stops is list && data.stops.size() == resource.data.stops.size() &&
+               (isCrewProgress(changed) || isCrewCompletion(changed));
+      }
+
+      allow read: if isAdmin() || isAssignedCrew();
+      allow create: if isAdmin() && isValidWorkOrder() &&
+                    request.resource.data.createdBy == request.auth.uid &&
+                    request.resource.data.createdAt == request.time;
+      allow update: if isCrewUpdate() ||
+                    (isAdmin() && isValidWorkOrder() &&
+                     !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy', 'createdAt']));
+      allow delete: if false;
     }
 
     // Sequential complaint ID counters (/counters/{counterId})

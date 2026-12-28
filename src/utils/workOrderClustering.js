@@ -3,6 +3,9 @@ import { normalizeDepartmentName, resolveDepartmentForCategory } from './departm
 
 export { normalizeDepartmentName, resolveDepartmentForCategory }
 
+// Firestore rules may read 20 documents per transaction, and dispatching uses 2 per ticket plus the admin's profile.
+export const MAX_WORK_ORDER_TICKETS = 9
+
 const HIGH_PRIORITY_SET = new Set(['urgent', 'high', 'critical'])
 const PENDING_STATUS_SET = new Set(['pending', 'reopened'])
 
@@ -128,26 +131,28 @@ export function clusterPendingIssuesIntoWorkOrders(issues = [], options = {}) {
 
   if (eligible.length === 0) return []
 
-  // Partition by department first so each work order maps to one operational crew specialty
-  const byDepartment = new Map()
+  // Partition by department and ward, because one officer must be allowed to work on every stop
+  const groups = new Map()
   for (const issue of eligible) {
-    const dept = inferDepartmentFromIssue(issue)
-    if (!byDepartment.has(dept)) byDepartment.set(dept, [])
-    byDepartment.get(dept).push(issue)
+    const department = inferDepartmentFromIssue(issue)
+    const issueWardId = issue.wardId ?? null
+    const key = JSON.stringify([department, issueWardId])
+    if (!groups.has(key)) groups.set(key, { department, issueWardId, groupIssues: [] })
+    groups.get(key).groupIssues.push(issue)
   }
 
   const workOrders = []
 
-  for (const [department, deptIssues] of byDepartment.entries()) {
+  for (const { department, issueWardId, groupIssues } of groups.values()) {
     const visited = new Set()
 
     const getNeighbors = (origin) =>
-      deptIssues.filter((candidate) => {
+      groupIssues.filter((candidate) => {
         const d = haversineDistance(origin, candidate)
         return d !== null && d <= radiusMeters
       })
 
-    for (const seed of deptIssues) {
+    for (const seed of groupIssues) {
       if (visited.has(seed.id)) continue
       visited.add(seed.id)
 
@@ -168,35 +173,41 @@ export function clusterPendingIssuesIntoWorkOrders(issues = [], options = {}) {
         }
       }
 
-      const orderedStops = optimizeRouteOrder(cluster)
-      const primaryWard = orderedStops[0]?.wardId || orderedStops[0]?.ward || 'WARD-01'
-      const primaryWardName = orderedStops[0]?.wardName || primaryWard
+      const route = optimizeRouteOrder(cluster)
+      for (let start = 0; start < route.length; start += MAX_WORK_ORDER_TICKETS) {
+        const orderStops = route
+          .slice(start, start + MAX_WORK_ORDER_TICKETS)
+          .map((stop, index) => ({ ...stop, order: index + 1 }))
+        const primaryWard = orderStops[0]?.wardId || orderStops[0]?.ward || 'WARD-01'
+        const primaryWardName = orderStops[0]?.wardName || primaryWard
 
-      workOrders.push({
-        tempId: `draft-${workOrders.length + 1}-${primaryWard}`,
-        wardId: primaryWard,
-        wardName: primaryWardName,
-        department,
-        assignedCrewId: '',
-        assignedCrewName: '',
-        ticketIds: orderedStops.map((s) => s.id),
-        stops: orderedStops.map((s) => ({
-          issueId: s.id,
-          complaintId: s.complaintId || s.id,
-          title: s.title || 'Civic Issue',
-          category: s.category || 'General',
-          priority: s.priority || s.severity || 'High',
-          address: s.address || '',
-          latitude: Number(s.latitude ?? s.lat),
-          longitude: Number(s.longitude ?? s.lng),
-          order: s.order,
-          status: s.status || 'Pending',
-          checked: false,
-        })),
-        status: 'Draft',
-        fieldProgressStatus: 'En Route',
-        scheduledDate,
-      })
+        workOrders.push({
+          tempId: `draft-${workOrders.length + 1}-${primaryWard}`,
+          wardId: primaryWard,
+          issueWardId,
+          wardName: primaryWardName,
+          department,
+          assignedCrewId: '',
+          assignedCrewName: '',
+          ticketIds: orderStops.map((s) => s.id),
+          stops: orderStops.map((s) => ({
+            issueId: s.id,
+            complaintId: s.complaintId || s.id,
+            title: s.title || 'Civic Issue',
+            category: s.category || 'General',
+            priority: s.priority || s.severity || 'High',
+            address: s.address || '',
+            latitude: Number(s.latitude ?? s.lat),
+            longitude: Number(s.longitude ?? s.lng),
+            order: s.order,
+            status: s.status || 'Pending',
+            checked: false,
+          })),
+          status: 'Draft',
+          fieldProgressStatus: 'En Route',
+          scheduledDate,
+        })
+      }
     }
   }
 

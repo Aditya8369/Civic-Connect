@@ -60,6 +60,13 @@ function toMillis(value) {
   return Number.isNaN(parsed) ? null : parsed
 }
 
+// Firestore cannot store a list of lists, so points are kept as { lat, lng }.
+function normalizePolygon(points) {
+  if (!Array.isArray(points) || points.length < 3) return null
+  const parsed = points.map(parseCoordinates)
+  return parsed.includes(null) ? null : parsed
+}
+
 function cleanText(value, maxLength) {
   if (typeof value !== 'string') return ''
   return value.trim().slice(0, maxLength)
@@ -100,9 +107,7 @@ export function normalizeEmergencyBroadcast(input) {
       wardName: String(input.targetWard.wardName || ''),
       zoneName: String(input.targetWard.zoneName || ''),
     }
-    if (Array.isArray(input.targetPolygon) && input.targetPolygon.length >= 3) {
-      targetPolygon = input.targetPolygon
-    }
+    targetPolygon = normalizePolygon(input.targetPolygon)
     if (input.targetCenter) {
       const c = parseCoordinates(input.targetCenter)
       if (c) targetCenter = c
@@ -119,25 +124,19 @@ export function normalizeEmergencyBroadcast(input) {
     }
     targetRadius = Math.max(100, Math.min(50000, Number(input.targetRadius) || 1000))
   } else if (targetType === 'polygon') {
-    if (!Array.isArray(input.targetPolygon) || input.targetPolygon.length < 3) {
-      return null
-    }
-    targetPolygon = input.targetPolygon
+    targetPolygon = normalizePolygon(input.targetPolygon)
+    if (!targetPolygon) return null
     if (input.targetCenter) {
       const c = parseCoordinates(input.targetCenter)
       if (c) targetCenter = c
     } else {
-      const latSum = targetPolygon.reduce((sum, pt) => sum + (pt[0] ?? pt.lat ?? 0), 0)
-      const lngSum = targetPolygon.reduce((sum, pt) => sum + (pt[1] ?? pt.lng ?? 0), 0)
+      const latSum = targetPolygon.reduce((sum, pt) => sum + pt.lat, 0)
+      const lngSum = targetPolygon.reduce((sum, pt) => sum + pt.lng, 0)
       targetCenter = { lat: latSum / targetPolygon.length, lng: lngSum / targetPolygon.length }
     }
   }
 
-  const centerForHash =
-    targetCenter ||
-    (targetPolygon?.[0]
-      ? { lat: targetPolygon[0][0] ?? targetPolygon[0].lat, lng: targetPolygon[0][1] ?? targetPolygon[0].lng }
-      : { lat: 28.6139, lng: 77.209 })
+  const centerForHash = targetCenter || targetPolygon?.[0] || { lat: 28.6139, lng: 77.209 }
 
   const geohash = encodeGeohash(centerForHash.lat, centerForHash.lng, 7)
   const geohashes = getGeohashPrefixes(geohash, 4)
@@ -316,8 +315,11 @@ export async function publishEmergencyBroadcast(
 
   const broadcastRef = doc(collection(firestore, BROADCASTS_COLLECTION))
 
+  const expiresMs = toMillis(broadcast.expiresAt)
+
   batch.set(broadcastRef, {
     ...broadcast,
+    ...(expiresMs !== null ? { expiresAt: new Date(expiresMs) } : {}),
     createdAt: serverTimestamp(),
     ...(actorUid ? { createdBy: actorUid } : {}),
   })

@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   updateDoc,
   onSnapshot,
   query,
@@ -12,8 +13,10 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { db } from './services'
-import { buildComplaintEvent } from './complaintEvents'
+import { stageChainedComplaintEvent } from './complaintEvents'
+import { submitResolutionForVerification } from './complaintLifecycle'
 import { addNotificationToBatch } from './notifications'
+import { MAX_WORK_ORDER_TICKETS } from '@/utils/workOrderClustering'
 
 export const DEFAULT_WORK_ORDER_LIMIT = 50
 export const DISPATCHABLE_ISSUE_STATUSES = Object.freeze(['Pending', 'Reopened'])
@@ -36,11 +39,14 @@ function normalizeTicketIds(ticketIds) {
   return [...new Set(ticketIds.map((id) => String(id || '').trim()).filter(Boolean))]
 }
 
+const activeCount = (officer) => officer.activeComplaints ?? officer.activeCount ?? 0
+
 /**
  * Atomically creates and optionally dispatches a Work Order document in Firestore `workOrders`.
  * When `assignedCrewId` and `ticketIds` are supplied, every ticket is validated inside a
  * single Firestore transaction before any write occurs, preventing partial dispatch state.
- * Audit events (`issues/{issueId}/events`) and officer/citizen notifications are committed atomically.
+ * Audit events (`issues/{issueId}/events`), officer workload and officer/citizen notifications are
+ * committed atomically. The crew must be able to work on every ticket under the Firestore rules.
  */
 export async function createWorkOrder(workOrderData = {}, actorUid = null, customDb = db) {
   const uniqueTicketIds = normalizeTicketIds(workOrderData.ticketIds)
@@ -72,10 +78,21 @@ export async function createWorkOrder(workOrderData = {}, actorUid = null, custo
     return { id: workOrderRef.id, ...payload }
   }
 
+  if (uniqueTicketIds.length > MAX_WORK_ORDER_TICKETS) {
+    throw new Error(`A work order can hold at most ${MAX_WORK_ORDER_TICKETS} tickets`)
+  }
+
   const result = await runTransaction(customDb, async (transaction) => {
     const issueRefs = uniqueTicketIds.map((issueId) => doc(customDb, 'issues', issueId))
     // Firestore requires all reads to complete before staging any writes.
     const snapshots = await Promise.all(issueRefs.map((ref) => transaction.get(ref)))
+
+    const crewRef = doc(customDb, 'officers', assignedCrewId)
+    const crewSnap = await transaction.get(crewRef)
+    const crew = crewSnap.exists() ? crewSnap.data() : null
+    if (!crew || crew.active === false || !crew.department) {
+      throw new Error('The selected officer is missing, inactive or has no department')
+    }
 
     const conflicts = []
     const validIssues = []
@@ -93,6 +110,10 @@ export async function createWorkOrder(workOrderData = {}, actorUid = null, custo
         conflicts.push({ issueId, reason: `invalid_status:${status}` })
         continue
       }
+      if ((data.wardId ?? null) !== (crew.wardId ?? null)) {
+        conflicts.push({ issueId, reason: 'not_in_officer_ward' })
+        continue
+      }
       validIssues.push({ issueId, ref: issueRefs[i], data, previousStatus: status })
     }
 
@@ -104,30 +125,72 @@ export async function createWorkOrder(workOrderData = {}, actorUid = null, custo
       throw error
     }
 
+    // Same counting as dispatchComplaintToOfficer: a ticket still on an officer's count moves with it.
+    let crewGain = 0
+    const releasedBy = new Map()
+    for (const { data } of validIssues) {
+      const previousId = data.assignedOfficerId || data.assignedWorker?.officerId
+      if (previousId === assignedCrewId && !data.workloadReleased) continue
+      crewGain += 1
+      if (previousId && !data.workloadReleased) {
+        releasedBy.set(previousId, (releasedBy.get(previousId) || 0) + 1)
+      }
+    }
+    const previousOfficers = await Promise.all(
+      [...releasedBy.keys()].map((id) => transaction.get(doc(customDb, 'officers', id)))
+    )
+
     const now = serverTimestamp()
+    const crewName = payload.assignedCrewName || crew.name || 'Field Officer'
     transaction.set(workOrderRef, payload)
 
+    const crewActive = activeCount(crew) + crewGain
+    transaction.update(crewRef, {
+      activeComplaints: crewActive,
+      activeCount: crewActive,
+      lastAssignedAt: now,
+    })
+    for (const snap of previousOfficers) {
+      if (!snap.exists()) continue
+      const active = Math.max(0, activeCount(snap.data()) - releasedBy.get(snap.id))
+      transaction.update(snap.ref, { activeComplaints: active, activeCount: active })
+    }
+
     for (const item of validIssues) {
+      const chained = await stageChainedComplaintEvent(
+        transaction,
+        customDb,
+        item.issueId,
+        item.data,
+        {
+          actorUid,
+          action: 'Field worker designated',
+          previousStatus: item.previousStatus,
+          newStatus: 'In Progress',
+          remarks: `Assigned to crew ${crewName} under Work Order ${workOrderRef.id}.`,
+        }
+      )
+
       transaction.update(item.ref, {
+        assignedWorker: {
+          officerId: assignedCrewId,
+          name: crewName,
+          phone: crew.phone || '',
+          department: crew.department,
+          assignedAt: now,
+          dispatchedBy: actorUid,
+        },
         assignedOfficerId: assignedCrewId,
         assignedOfficerUid: assignedCrewId,
         workOrderId: workOrderRef.id,
-        department: payload.department,
+        // Officers can only open tickets of their own department.
+        department: crew.department,
+        workloadReleased: false,
         status: 'In Progress',
+        auditEventCount: chained.auditEventCount,
+        auditChainHeadHash: chained.auditChainHeadHash,
         updatedAt: now,
       })
-
-      const eventRef = doc(collection(customDb, `issues/${item.issueId}/events`))
-      transaction.set(
-        eventRef,
-        buildComplaintEvent({
-          actorUid: actorUid || 'admin',
-          action: 'Dispatched via Work Order',
-          previousStatus: item.previousStatus,
-          newStatus: 'In Progress',
-          remarks: `Assigned to crew ${payload.assignedCrewName || assignedCrewId} under Work Order ${workOrderRef.id}.`,
-        })
-      )
 
       if (item.data.reportedBy) {
         addNotificationToBatch(
@@ -139,7 +202,7 @@ export async function createWorkOrder(workOrderData = {}, actorUid = null, custo
             issueId: item.data.complaintId || item.issueId,
             type: 'status_update',
             title: 'Field Crew Dispatched',
-            message: `Your complaint has been dispatched to ${payload.department} (Work Order ${workOrderRef.id}).`,
+            message: `Your complaint has been dispatched to ${crew.department} (Work Order ${workOrderRef.id}).`,
           },
           customDb
         )
@@ -153,7 +216,7 @@ export async function createWorkOrder(workOrderData = {}, actorUid = null, custo
         recipientRole: 'officer',
         senderUid: actorUid || 'admin',
         issueId: workOrderRef.id,
-        type: 'work_order_dispatched',
+        type: 'department_assigned',
         title: 'New Work Order Assigned',
         message: `You have been assigned Work Order ${workOrderRef.id} with ${validIssues.length} ticket(s).`,
       },
@@ -263,8 +326,10 @@ export async function updateWorkOrderFieldStatus(workOrderId, updates = {}, cust
 }
 
 /**
- * Batch-completes a work order: uploads/attaches resolution proof photo and
- * marks all selected clustered tickets as Resolved (or Pending Verification) in a single atomic batch.
+ * Completes a work order: submits every selected ticket for citizen verification with the shared
+ * proof photo, then closes the order. Each ticket is its own transaction, because Firestore limits
+ * how many documents the rules may read in one. If a ticket fails, the submitted ones are saved on
+ * the order and it stays open, so the officer can retry the rest.
  */
 export async function completeWorkOrderBatch({
   workOrderId,
@@ -282,66 +347,65 @@ export async function completeWorkOrderBatch({
     throw new Error('A resolution proof photo is required before completing the work order')
   }
 
-  const batch = writeBatch(customDb)
-  const now = serverTimestamp()
   const cleanNotes = String(resolutionNotes || '').trim() || 'Resolved via batch work order completion.'
+  const submitted = []
+  const stopsWithProgress = () =>
+    workOrderStops.map((s) =>
+      submitted.includes(s.issueId) ? { ...s, status: 'Pending Verification', checked: true } : s
+    )
 
   for (const issueId of ticketIds) {
-    const issueRef = doc(customDb, 'issues', issueId)
-    batch.update(issueRef, {
-      status: 'Resolved',
-      resolutionNotes: cleanNotes,
-      resolutionProof: {
-        ...resolutionProof,
-        uploadedBy: officerUser?.uid || 'officer',
-      },
-      resolutionPhotos: [resolutionProof.downloadUrl],
-      resolvedBy: officerUser?.uid || 'officer',
-      resolvedAt: now,
-      updatedAt: now,
-      workOrderId,
-    })
-
-    const eventRef = doc(collection(customDb, `issues/${issueId}/events`))
-    batch.set(
-      eventRef,
-      buildComplaintEvent({
-        actorUid: officerUser?.uid || 'officer',
-        action: 'Resolved via Work Order batch completion',
-        previousStatus: 'In Progress',
-        newStatus: 'Resolved',
-        remarks: cleanNotes,
-      })
-    )
+    try {
+      const issue = (await getDoc(doc(customDb, 'issues', issueId))).data()
+      const alreadySubmitted =
+        issue?.status === 'Pending Verification' &&
+        issue.submittedForVerificationBy === officerUser?.uid
+      if (!alreadySubmitted) {
+        await submitResolutionForVerification(
+          issueId,
+          { resolutionNotes: cleanNotes, resolutionProof },
+          officerUser,
+          { customDb }
+        )
+      }
+      submitted.push(issueId)
+    } catch (err) {
+      if (submitted.length > 0) {
+        await updateWorkOrderFieldStatus(workOrderId, { stops: stopsWithProgress() }, customDb).catch(() => {})
+      }
+      throw new Error(
+        `${submitted.length} of ${ticketIds.length} ticket(s) submitted. ${issueId} failed: ${err.message}`,
+        { cause: err }
+      )
+    }
   }
 
-  const workOrderRef = doc(customDb, 'workOrders', workOrderId)
-  batch.update(workOrderRef, {
+  const batch = writeBatch(customDb)
+  const now = serverTimestamp()
+  batch.update(doc(customDb, 'workOrders', workOrderId), {
     status: 'Completed',
     fieldProgressStatus: 'Completed',
     resolutionNotes: cleanNotes,
     resolutionProof,
-    completedBy: officerUser?.uid || 'officer',
+    completedBy: officerUser.uid,
     completedAt: now,
     updatedAt: now,
-    stops: workOrderStops.map((s) =>
-      ticketIds.includes(s.issueId) ? { ...s, status: 'Resolved', checked: true } : s
-    ),
+    stops: stopsWithProgress(),
   })
 
   addNotificationToBatch(
     batch,
     {
       recipientRole: 'admin',
-      senderUid: officerUser?.uid || 'officer',
-      issueId: workOrderId,
-      type: 'work_order_completed',
+      senderUid: officerUser.uid,
+      issueId: ticketIds[0],
+      type: 'status_update',
       title: 'Work Order Completed',
-      message: `Work Order completed with ${ticketIds.length} ticket(s) resolved.`,
+      message: `Work Order ${workOrderId} completed with ${submitted.length} ticket(s) awaiting citizen verification.`,
     },
     customDb
   )
 
   await batch.commit()
-  return { success: true, resolvedCount: ticketIds.length }
+  return { success: true, submittedCount: submitted.length }
 }
