@@ -1,6 +1,60 @@
+import crypto from 'node:crypto'
 import nodemailer from 'nodemailer'
 
 export const DEFAULT_FROM_EMAIL = 'CivicConnect <noreply@civicconnect.gov>'
+
+export const DEFAULT_SMTP_TIMEOUTS = Object.freeze({
+  connectionTimeout: 5_000,
+  greetingTimeout: 5_000,
+  socketTimeout: 10_000,
+})
+
+const RETRYABLE_ERROR_CODES = new Set(['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'ESOCKET'])
+
+/**
+ * Classifies whether an SMTP / network error is transient and safe to retry.
+ */
+export function isRetryableEmailError(error) {
+  if (!error) return false
+  const responseCode = Number(error.responseCode ?? error.statusCode ?? 0)
+  if (responseCode >= 500 && responseCode < 600) return false
+  if (responseCode >= 400 && responseCode < 500) return true
+  const code = String(error.code || '').toUpperCase()
+  if (RETRYABLE_ERROR_CODES.has(code)) return true
+  return /\b(421|450|451|452|timeout|econnreset)\b/i.test(String(error.message || ''))
+}
+
+/**
+ * Lightweight in-process circuit breaker to prevent cascading SMTP timeouts.
+ */
+export function createEmailCircuitBreaker({
+  failureThreshold = 5,
+  resetMs = 30_000,
+  nowFn = () => Date.now(),
+} = {}) {
+  let failures = 0
+  let openedAt = null
+
+  return {
+    getState() {
+      if (openedAt === null) return 'closed'
+      return nowFn() - openedAt >= resetMs ? 'half_open' : 'open'
+    },
+    canAttempt() {
+      return this.getState() !== 'open'
+    },
+    recordSuccess() {
+      failures = 0
+      openedAt = null
+    },
+    recordFailure() {
+      failures += 1
+      if (failures >= failureThreshold) {
+        openedAt = nowFn()
+      }
+    },
+  }
+}
 
 /**
  * Determine email provider configuration from environment variables
@@ -88,7 +142,7 @@ export function getEmailConfig(env = process.env) {
 }
 
 /**
- * Fallback transport that logs warnings instead of crashing
+ * Fallback transport that logs warnings instead of crashing and never reports fake deliveries.
  */
 export function createFallbackTransport(reason = 'Credentials not configured') {
   return {
@@ -98,11 +152,12 @@ export function createFallbackTransport(reason = 'Credentials not configured') {
         `[EmailNotification] Fallback transport: email to ${mailOptions.to} ("${mailOptions.subject}") not sent. Reason: ${reason}`
       )
       return {
-        messageId: `<mock-${Date.now()}-${Math.random().toString(36).slice(2, 9)}@civicconnect.local>`,
-        accepted: [mailOptions.to],
+        messageId: `<mock-${crypto.randomUUID()}@civicconnect.local>`,
+        accepted: [],
         rejected: [],
         pending: [],
-        response: '250 Mock message queued by fallback transporter',
+        delivered: false,
+        response: 'Fallback transport: email not sent',
         fallback: true,
       }
     },
@@ -110,7 +165,7 @@ export function createFallbackTransport(reason = 'Credentials not configured') {
 }
 
 /**
- * Create a Nodemailer transporter based on config or environment
+ * Create a Nodemailer transporter with explicit timeouts and optional pooling.
  */
 export function createTransporter(options = {}) {
   const env = options.env || process.env
@@ -122,7 +177,12 @@ export function createTransporter(options = {}) {
   }
 
   try {
-    return nodemailer.createTransport(config.transportOptions)
+    const transportOptions = {
+      ...DEFAULT_SMTP_TIMEOUTS,
+      ...(options.pool !== false ? { pool: true, maxConnections: 5, maxMessages: 100 } : {}),
+      ...config.transportOptions,
+    }
+    return nodemailer.createTransport(transportOptions)
   } catch (err) {
     console.warn('[EmailNotification] Failed to initialize nodemailer transporter, falling back:', err.message)
     return createFallbackTransport(err.message)
@@ -130,10 +190,19 @@ export function createTransporter(options = {}) {
 }
 
 /**
- * Dispatch an email with graceful error recovery (never throws)
+ * Dispatch an email with transient retry, optional circuit breaker, and graceful error recovery (never throws).
  */
-export async function sendEmail(mailOptions, customTransporter = null, env = process.env) {
+export async function sendEmail(
+  mailOptions,
+  customTransporter = null,
+  env = process.env,
+  { maxRetries = 2, retryDelayMs = 0, circuitBreaker = null } = {}
+) {
   try {
+    if (circuitBreaker && !circuitBreaker.canAttempt()) {
+      return { success: false, error: 'Email circuit breaker is open', circuitOpen: true }
+    }
+
     const config = getEmailConfig(env)
     const transporter = customTransporter || createTransporter({ config, env })
 
@@ -152,14 +221,41 @@ export async function sendEmail(mailOptions, customTransporter = null, env = pro
       return { success: false, error: 'Recipient "to" address is required' }
     }
 
-    const info = await transporter.sendMail(finalMailOptions)
+    const maxAttempts = Math.max(1, 1 + Number(maxRetries || 0))
+    let lastError = null
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const info = await transporter.sendMail(finalMailOptions)
+        circuitBreaker?.recordSuccess()
+        return {
+          success: true,
+          messageId: info.messageId,
+          fallback: Boolean(info.fallback),
+          delivered: info.delivered !== false,
+          attempts: attempt,
+          info,
+        }
+      } catch (err) {
+        lastError = err
+        if (attempt >= maxAttempts || !isRetryableEmailError(err)) {
+          break
+        }
+        if (retryDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt))
+        }
+      }
+    }
+
+    circuitBreaker?.recordFailure()
+    console.warn('[EmailNotification] Error occurred while sending email:', lastError?.message)
     return {
-      success: true,
-      messageId: info.messageId,
-      fallback: Boolean(info.fallback),
-      info,
+      success: false,
+      error: lastError?.message || 'Unknown email delivery error',
+      retryable: isRetryableEmailError(lastError),
     }
   } catch (error) {
+    circuitBreaker?.recordFailure()
     console.warn('[EmailNotification] Error occurred while sending email:', error.message)
     return {
       success: false,
