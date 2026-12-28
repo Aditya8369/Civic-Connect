@@ -6,6 +6,8 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  enforceNoopenerOnAnchors,
+  fallbackSanitizePlainText,
   sanitizeText,
   sanitizeMarkdown,
   renderMarkdownToSafeHtml,
@@ -224,5 +226,27 @@ describe('XSS and Injection Security Fortification Suite', () => {
       })
       container.remove()
     })
+  })
+})
+
+
+describe('Fallback XSS Hardening & rel=noopener noreferrer Enforcement (#791)', () => {
+  it('neutralizes nested and malformed script tags in fallbackSanitizePlainText', () => {
+    const nested = '<scr<script>ipt>alert(1)</script><img src=x onerror=alert(2)>Safe'
+    const cleaned = fallbackSanitizePlainText(nested)
+    expect(cleaned).not.toContain('<script')
+    expect(cleaned).not.toContain('<img')
+    expect(cleaned).not.toContain('<')
+    expect(cleaned).toContain('Safe')
+  })
+
+  it('enforces rel="noopener noreferrer" on target="_blank" links in sanitizeMarkdown', () => {
+    const html = sanitizeMarkdown('<a href="https://civic.gov" target="_blank">Portal</a>')
+    expect(html).toContain('target="_blank"')
+    expect(html).toContain('noopener')
+    expect(html).toContain('noreferrer')
+
+    const merged = enforceNoopenerOnAnchors('<a href="https://civic.gov" target="_blank" rel="external">Go</a>')
+    expect(merged).toContain('rel="external noopener noreferrer"')
   })
 })
