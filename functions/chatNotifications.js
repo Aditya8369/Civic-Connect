@@ -9,15 +9,20 @@ import { getFirestore } from 'firebase-admin/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/gi
+const AADHAAR_SSN_REGEX = /\b\d{4}[-\s]?\d{4}[-\s]?\d{4}\b|\b\d{3}[-\s]?\d{2}[-\s]?\d{4}\b/g
 const PHONE_REGEX = /(\+?\d{1,3}[-.\s]?)?\(?\d{3,5}\)?[-.\s]?\d{3,5}[-.\s]?\d{3,5}/g
 
 /**
- * Sanitizes notification text to guarantee zero PII exposure
+ * Sanitizes notification text to guarantee zero PII exposure (ReDoS-safe email guard + ID/phone masking).
  */
 export function sanitizePrivacyText(text) {
   if (!text || typeof text !== 'string') return ''
-  return text
-    .replace(EMAIL_REGEX, '[REDACTED_EMAIL]')
+  let out = text
+  if (out.includes('@')) {
+    out = out.replace(EMAIL_REGEX, '[REDACTED_EMAIL]')
+  }
+  return out
+    .replace(AADHAAR_SSN_REGEX, '[REDACTED_ID]')
     .replace(PHONE_REGEX, (match) => {
       const digits = match.replace(/\D/g, '')
       return digits.length >= 7 ? '[REDACTED_PHONE]' : match
@@ -44,12 +49,10 @@ export async function handleResolutionChatMessage(snapshot, context = {}, option
 
     // Lookup issue to resolve the other party
     let recipientUid = data.recipientUid || null
-    let complaintTitle = ''
     try {
       const issueDoc = await firestore.collection('issues').doc(issueId).get()
       if (issueDoc.exists) {
         const issueData = issueDoc.data() || {}
-        complaintTitle = issueData.title || ''
         if (!recipientUid) {
           recipientUid =
             senderRole === 'citizen'
@@ -61,12 +64,36 @@ export async function handleResolutionChatMessage(snapshot, context = {}, option
       console.warn('[ChatNotifications] Could not fetch parent issue:', err.message)
     }
 
+    // Suppress self-notifications when sender and recipient match
+    if (senderId && recipientUid && senderId === recipientUid) {
+      return { dispatched: false, reason: 'self_notification', recipientUid }
+    }
+
+    const messageId = String(context.params?.messageId || '').trim()
+    const deterministicNotifId = messageId ? `chat_${issueId}_${messageId}` : null
+
+    // Check push opt-out preference when recipientUid is known
+    let pushAllowed = true
+    if (recipientUid && firestore) {
+      try {
+        const usersCol = firestore.collection('users')
+        if (typeof usersCol?.doc === 'function') {
+          const userSnap = await usersCol.doc(recipientUid).get()
+          if (userSnap?.exists && userSnap.data()?.notificationPreferences?.push === false) {
+            pushAllowed = false
+          }
+        }
+      } catch (err) {
+        console.warn('[ChatNotifications] Could not read user push preference:', err.message)
+      }
+    }
+
     const title =
       senderRole === 'citizen'
         ? 'Citizen Message Received'
         : 'Municipal Officer Message'
 
-    // Generic body preserving complete privacy (no phone numbers or email addresses)
+    // Generic body preserving complete privacy (no phone numbers, IDs, or email addresses)
     const body = sanitizePrivacyText(
       `New resolution update regarding complaint #${issueId}.`
     )
@@ -83,14 +110,33 @@ export async function handleResolutionChatMessage(snapshot, context = {}, option
       createdAt: new Date(),
     }
 
-    // Save in-app notification in notifications collection
+    // Save in-app notification idempotently when doc() is supported
     if (firestore) {
-      await firestore.collection('notifications').add(notificationPayload)
+      const notifCol = firestore.collection('notifications')
+      if (deterministicNotifId && typeof notifCol?.doc === 'function') {
+        const notifRef = notifCol.doc(deterministicNotifId)
+        const existing = typeof notifRef.get === 'function' ? await notifRef.get() : null
+        if (existing?.exists) {
+          return {
+            dispatched: false,
+            skipped: true,
+            reason: 'duplicate_message',
+            notificationId: deterministicNotifId,
+            recipientUid,
+            pushDispatched: false,
+          }
+        }
+        if (typeof notifRef.set === 'function') {
+          await notifRef.set(notificationPayload)
+        }
+      } else if (typeof notifCol?.add === 'function') {
+        await notifCol.add(notificationPayload)
+      }
     }
 
-    // Dispatch Web Push notification via FCM if messaging instance or token is provided
+    // Dispatch Web Push notification via FCM if allowed and messaging instance is provided
     let pushDispatched = false
-    if (options.messaging) {
+    if (options.messaging && pushAllowed) {
       try {
         await options.messaging.send({
           topic: `issue_${issueId}`,
@@ -98,7 +144,7 @@ export async function handleResolutionChatMessage(snapshot, context = {}, option
           data: {
             issueId,
             type: 'resolution_chat',
-            messageId: context.params?.messageId || '',
+            messageId,
           },
         })
         pushDispatched = true
@@ -111,6 +157,8 @@ export async function handleResolutionChatMessage(snapshot, context = {}, option
       dispatched: true,
       recipientUid,
       pushDispatched,
+      pushAllowed,
+      notificationId: deterministicNotifId,
       title,
       body,
     }

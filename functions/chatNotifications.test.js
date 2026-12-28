@@ -1,4 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
+
+vi.mock('firebase-functions/v2/firestore', () => ({ onDocumentCreated: vi.fn((_path, handler) => handler) }))
+vi.mock('firebase-admin/app', () => ({ getApps: () => [], initializeApp: vi.fn() }))
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: vi.fn() }))
+vi.mock('firebase-admin/messaging', () => ({ getMessaging: vi.fn() }))
+
 import {
   sanitizePrivacyText,
   handleResolutionChatMessage,
@@ -101,6 +107,63 @@ describe('Cloud Function Chat Notifications', () => {
       const res2 = await handleResolutionChatMessage({ data: () => ({}) }, { params: {} })
       expect(res2.dispatched).toBe(false)
       expect(res2.reason).toBe('no_issue_id')
+    })
+
+    it('suppresses self-notifications when senderId equals recipientUid (#705)', async () => {
+      const firestore = {
+        collection: (name) => {
+          if (name === 'issues') {
+            return { doc: () => ({ get: async () => ({ exists: true, data: () => ({ assignedOfficerId: 'user-1' }) }) }) }
+          }
+          return {}
+        },
+      }
+      const res = await handleResolutionChatMessage(
+        { data: () => ({ senderId: 'user-1', senderRole: 'citizen' }) },
+        { params: { issueId: 'CMP-1', messageId: 'm1' } },
+        { firestore }
+      )
+      expect(res).toMatchObject({ dispatched: false, reason: 'self_notification' })
+    })
+
+    it('deduplicates replayed message triggers and respects push=false opt-out (#705)', async () => {
+      const notifs = new Map()
+      const mockMessaging = { send: vi.fn().mockResolvedValue('ok') }
+      const firestore = {
+        collection: (name) => {
+          if (name === 'issues') {
+            return { doc: () => ({ get: async () => ({ exists: true, data: () => ({ reportedBy: 'cit-1' }) }) }) }
+          }
+          if (name === 'users') {
+            return { doc: () => ({ get: async () => ({ exists: true, data: () => ({ notificationPreferences: { push: false } }) }) }) }
+          }
+          if (name === 'notifications') {
+            return {
+              doc: (id) => ({
+                get: async () => ({ exists: notifs.has(id), data: () => notifs.get(id) }),
+                set: async (data) => notifs.set(id, data),
+              }),
+            }
+          }
+          return {}
+        },
+      }
+      const snapshot = { data: () => ({ senderId: 'off-1', senderRole: 'officer' }) }
+      const context = { params: { issueId: 'CMP-77', messageId: 'msg-1' } }
+
+      const first = await handleResolutionChatMessage(snapshot, context, { firestore, messaging: mockMessaging })
+      expect(first.dispatched).toBe(true)
+      expect(first.pushDispatched).toBe(false)
+      expect(mockMessaging.send).not.toHaveBeenCalled()
+
+      const second = await handleResolutionChatMessage(snapshot, context, { firestore, messaging: mockMessaging })
+      expect(second).toMatchObject({ dispatched: false, skipped: true, reason: 'duplicate_message' })
+    })
+
+    it('masks national IDs and handles long strings without @ safely (#705)', () => {
+      expect(sanitizePrivacyText('ID 1234-5678-9012')).toBe('ID [REDACTED_ID]')
+      const longClean = 'A'.repeat(50_000)
+      expect(sanitizePrivacyText(longClean)).toBe(longClean)
     })
   })
 })
