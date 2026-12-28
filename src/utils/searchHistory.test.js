@@ -7,7 +7,10 @@ import {
   saveRecentSearch,
   removeRecentSearch,
   clearRecentSearches,
+  subscribeRecentSearches,
+  sanitizeSearchQuery,
   MAX_RECENT_SEARCHES,
+  MAX_SEARCH_QUERY_LENGTH,
 } from './searchHistory'
 
 describe('Spotlight Recent Searches History (searchHistory.js)', () => {
@@ -120,5 +123,43 @@ describe('Spotlight Recent Searches History (searchHistory.js)', () => {
 
     expect(getRecentSearches('user-error')).toEqual([])
     getItemSpy.mockRestore()
+  })
+})
+
+
+describe('searchHistory PII redaction, key sanitization & cross-tab sync (#792)', () => {
+  beforeEach(() => {
+    const store = new Map()
+    const mockStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+      clear: () => store.clear(),
+    }
+    vi.stubGlobal('localStorage', mockStorage)
+    Object.defineProperty(window, 'localStorage', { value: mockStorage, configurable: true })
+  })
+
+  it('redacts emails, phones, and national IDs and clamps overly long queries', () => {
+    saveRecentSearch('u1', 'Call 9876543210 or user@civic.gov')
+    const list = getRecentSearches('u1')
+    expect(list[0]).toBe('Call [REDACTED_PHONE] or [REDACTED_EMAIL]')
+
+    const longQuery = 'x'.repeat(MAX_SEARCH_QUERY_LENGTH + 50)
+    expect(sanitizeSearchQuery(longQuery)).toHaveLength(MAX_SEARCH_QUERY_LENGTH)
+    expect(sanitizeSearchQuery('ID 1234-5678-9012')).toBe('ID [REDACTED_ID]')
+  })
+
+  it('sanitizes unsafe userId characters in storage keys', () => {
+    expect(getStorageKey('../admin:1')).toBe('civic_spotlight_recent_searches____admin_1')
+  })
+
+  it('notifies subscribers on cross-tab storage changes', () => {
+    const onChange = vi.fn()
+    const unsubscribe = subscribeRecentSearches('u2', onChange)
+    localStorage.setItem(getStorageKey('u2'), JSON.stringify(['road repair']))
+    window.dispatchEvent(new StorageEvent('storage', { key: getStorageKey('u2') }))
+    expect(onChange).toHaveBeenCalledWith(['road repair'])
+    unsubscribe()
   })
 })
