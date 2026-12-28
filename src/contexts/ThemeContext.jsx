@@ -35,11 +35,31 @@ export function ThemeProvider({ children }) {
 
   // Follow the operating system while there is no explicit choice.
   useEffect(() => {
-    const query = getBrowserMatchMedia()?.(DARK_MEDIA_QUERY)
+    let query = null
+    try {
+      query = getBrowserMatchMedia()?.(DARK_MEDIA_QUERY)
+    } catch {
+      return undefined
+    }
     if (!query) return undefined
     const onChange = (event) => setSystemTheme(event.matches ? 'dark' : 'light')
-    query.addEventListener('change', onChange)
-    return () => query.removeEventListener('change', onChange)
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', onChange)
+      return () => {
+        if (typeof query.removeEventListener === 'function') {
+          query.removeEventListener('change', onChange)
+        }
+      }
+    }
+    if (typeof query.addListener === 'function') {
+      query.addListener(onChange)
+      return () => {
+        if (typeof query.removeListener === 'function') {
+          query.removeListener(onChange)
+        }
+      }
+    }
+    return undefined
   }, [])
 
   // Pick up changes made in another tab.
