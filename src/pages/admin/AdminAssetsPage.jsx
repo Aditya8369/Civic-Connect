@@ -184,6 +184,8 @@ export function AdminAssetsPage() {
           assetId: rec.assetId,
           assetName: rec.assetName,
           category: rec.category,
+          department: rec.department,
+          wardId: rec.wardId,
           intervalDays: rec.intervalDays,
           nextDueDate: rec.suggestedDueDate,
           priority: rec.priority,
