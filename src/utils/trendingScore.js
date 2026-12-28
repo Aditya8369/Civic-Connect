@@ -31,6 +31,7 @@ function getTimestampMs(createdAt) {
 }
 
 function getUpvoteCount(issue) {
+  if (!issue || typeof issue !== 'object') return 0
   if (
     typeof issue.upvotesCount === 'number' &&
     Number.isFinite(issue.upvotesCount)
@@ -41,25 +42,50 @@ function getUpvoteCount(issue) {
   return Array.isArray(issue.upvotedBy) ? issue.upvotedBy.length : 0
 }
 
-export function getTrendingScore(issue, now = Date.now()) {
+export function getTrendingScore(issue, now = Date.now(), options = {}) {
+  if (!issue || typeof issue !== 'object') return 0
   const createdAtMs = getTimestampMs(issue.createdAt)
 
   if (!Number.isFinite(createdAtMs)) return 0
 
+  const gravity = Number.isFinite(options?.gravity) ? Math.max(0.1, options.gravity) : 1.5
+  const offsetHours = Number.isFinite(options?.offsetHours) ? Math.max(0.1, options.offsetHours) : 2
   const ageInHours = Math.max(0, now - createdAtMs) / 3600000
-  return getUpvoteCount(issue) / (ageInHours + 2) ** 1.5
+  const baseScore = getUpvoteCount(issue) / (ageInHours + offsetHours) ** gravity
+
+  const priorityKey = String(issue.priority || issue.severity || '').trim().toLowerCase()
+  const multiplier =
+    options?.priorityWeights && typeof options.priorityWeights[priorityKey] === 'number'
+      ? Math.max(0, options.priorityWeights[priorityKey])
+      : 1
+
+  return baseScore * multiplier
 }
 
-export function sortTrendingIssues(issues, now = Date.now()) {
+export function sortTrendingIssues(issues, now = Date.now(), options = {}) {
+  if (!Array.isArray(issues)) return []
+
+  const allowedStatuses = options?.statuses instanceof Set ? options.statuses : TRENDING_STATUSES
+
   return issues
-    .filter((issue) => TRENDING_STATUSES.has(issue.status))
+    .filter((issue) => issue && allowedStatuses.has(issue.status))
     .slice()
     .sort((a, b) => {
-      const scoreDifference =
-        getTrendingScore(b, now) - getTrendingScore(a, now)
+      const scoreDiff = getTrendingScore(b, now, options) - getTrendingScore(a, now, options)
+      if (scoreDiff !== 0) return scoreDiff
 
-      if (scoreDifference !== 0) return scoreDifference
+      const rawA = getTimestampMs(a.createdAt)
+      const rawB = getTimestampMs(b.createdAt)
+      const tsA = Number.isFinite(rawA) ? rawA : -Infinity
+      const tsB = Number.isFinite(rawB) ? rawB : -Infinity
+      if (tsB !== tsA) return tsB - tsA
 
-      return getTimestampMs(b.createdAt) - getTimestampMs(a.createdAt)
+      const upvoteDiff = getUpvoteCount(b) - getUpvoteCount(a)
+      if (upvoteDiff !== 0) return upvoteDiff
+
+      if (options?.deterministicTieBreak) {
+        return String(a.id || '').localeCompare(String(b.id || ''))
+      }
+      return 0
     })
 }
