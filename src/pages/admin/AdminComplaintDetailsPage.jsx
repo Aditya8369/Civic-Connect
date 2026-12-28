@@ -778,11 +778,17 @@ export function AdminComplaintDetailsPage() {
   }
 
   const handleSaveNotes = async () => {
+    const trimmedNotes = typeof resolutionNotes === 'string' ? resolutionNotes.trim() : ''
+    if (!trimmedNotes) {
+      toast.error('Resolution notes are required')
+      return
+    }
+
     setSaving(true)
 
     try {
       await updateDoc(doc(db, 'issues', id), {
-        resolutionNotes,
+        resolutionNotes: trimmedNotes,
         updatedAt: serverTimestamp(),
       })
 
@@ -791,9 +797,10 @@ export function AdminComplaintDetailsPage() {
         action: 'Resolution notes updated',
         previousStatus: complaint.status,
         newStatus: complaint.status,
-        remarks: resolutionNotes,
+        remarks: trimmedNotes,
       })
 
+      setResolutionNotes(trimmedNotes)
       isDirty.current = false
       toast.success(t('adminResolutionNotesSaved'))
     } catch (err) {
