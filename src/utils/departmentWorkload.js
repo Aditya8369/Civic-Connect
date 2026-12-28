@@ -100,3 +100,126 @@ export function getDepartmentRecommendation(category, workload = [], threshold =
       : 'Recommended from the complaint category.',
   }
 }
+
+// Generates deterministic resource allocation recommendations by department and ward.
+export function getResourceAllocationRecommendations(
+  complaints = [],
+  availableResources = [],
+  { nowMs = Date.now() } = {}
+) {
+  const demandGroups = new Map()
+  const capacities = new Map()
+
+  for (const resource of availableResources) {
+    const department = String(resource?.department || '').trim()
+    const available = Number(
+      resource?.available ?? resource?.availableResources ?? resource?.count
+    )
+
+    if (!department || !Number.isFinite(available) || available < 0) continue
+
+    capacities.set(
+      department.toLowerCase(),
+      Math.floor(available)
+    )
+  }
+
+  for (const complaint of complaints) {
+    if (!OPEN_TICKET_STATUSES.includes(complaint?.status)) continue
+
+    const department = String(complaint?.department || '').trim()
+    if (!department) continue
+
+    const ward = String(
+      complaint?.wardName || complaint?.ward || complaint?.wardId || 'Unassigned'
+    ).trim() || 'Unassigned'
+
+    const key = `${department.toLowerCase()}::${ward.toLowerCase()}`
+    const points = getComplaintWorkloadPoints(complaint, nowMs)
+
+    const current = demandGroups.get(key) || {
+      department,
+      ward,
+      complaintCount: 0,
+      demandScore: 0,
+      urgentCount: 0,
+      highPriorityCount: 0,
+    }
+
+    current.complaintCount += 1
+    current.demandScore += points.totalPoints
+
+    if (points.severityPoints >= SEVERITY_WEIGHTS.Urgent) {
+      current.urgentCount += 1
+    } else if (points.severityPoints >= SEVERITY_WEIGHTS.High) {
+      current.highPriorityCount += 1
+    }
+
+    demandGroups.set(key, current)
+  }
+
+  const recommendations = []
+
+  const departments = new Map()
+  for (const group of demandGroups.values()) {
+    const key = group.department.toLowerCase()
+    if (!departments.has(key)) departments.set(key, [])
+    departments.get(key).push(group)
+  }
+
+  for (const [departmentKey, groups] of departments) {
+    const available = capacities.get(departmentKey) || 0
+    const totalDemand = groups.reduce((sum, group) => sum + group.demandScore, 0)
+
+    const allocations = groups.map((group) => {
+      const exact = totalDemand > 0
+        ? (group.demandScore / totalDemand) * available
+        : 0
+
+      return {
+        ...group,
+        recommendedResources: Math.floor(exact),
+        remainder: exact - Math.floor(exact),
+      }
+    })
+
+    let remaining = available - allocations.reduce(
+      (sum, item) => sum + item.recommendedResources,
+      0
+    )
+
+    const ranked = [...allocations].sort(
+      (a, b) =>
+        b.remainder - a.remainder ||
+        b.demandScore - a.demandScore ||
+        a.ward.localeCompare(b.ward)
+    )
+
+    for (const item of ranked) {
+      if (remaining <= 0) break
+      item.recommendedResources += 1
+      remaining -= 1
+    }
+
+    for (const item of allocations) {
+      recommendations.push({
+        department: item.department,
+        ward: item.ward,
+        complaintCount: item.complaintCount,
+        demandScore: Math.round(item.demandScore * 10) / 10,
+        urgentCount: item.urgentCount,
+        highPriorityCount: item.highPriorityCount,
+        availableDepartmentResources: available,
+        recommendedResources: item.recommendedResources,
+        reason: `${item.complaintCount} open complaints; demand score ${Math.round(item.demandScore * 10) / 10}, including ${item.urgentCount} urgent and ${item.highPriorityCount} high-priority complaints.`,
+      })
+    }
+  }
+
+  return recommendations.sort(
+    (a, b) =>
+      b.demandScore - a.demandScore ||
+      a.department.localeCompare(b.department) ||
+      a.ward.localeCompare(b.ward)
+  )
+}

@@ -58,3 +58,48 @@ describe('getDepartmentWorkload', () => {
     }, NOW).totalPoints).toBe(5)
   })
 })
+
+describe('getResourceAllocationRecommendations', () => {
+  it('distributes available resources according to ward demand', async () => {
+    const { getResourceAllocationRecommendations } = await import('./departmentWorkload')
+
+    const result = getResourceAllocationRecommendations(
+      [
+        { department: 'Roads', ward: 'Ward 1', status: 'Pending', severity: 'Urgent' },
+        { department: 'Roads', ward: 'Ward 1', status: 'Pending', severity: 'High' },
+        { department: 'Roads', ward: 'Ward 2', status: 'Pending', severity: 'Low' },
+      ],
+      [{ department: 'Roads', available: 4 }]
+    )
+
+    expect(result).toHaveLength(2)
+    expect(result.reduce((sum, item) => sum + item.recommendedResources, 0)).toBe(4)
+    expect(result.find((item) => item.ward === 'Ward 1').recommendedResources)
+      .toBeGreaterThan(result.find((item) => item.ward === 'Ward 2').recommendedResources)
+  })
+
+  it('does not exceed available resources', async () => {
+    const { getResourceAllocationRecommendations } = await import('./departmentWorkload')
+
+    const result = getResourceAllocationRecommendations(
+      Array.from({ length: 10 }, () => ({
+        department: 'Water',
+        ward: 'Ward 1',
+        status: 'Pending',
+        severity: 'Urgent',
+      })),
+      [{ department: 'Water', available: 2 }]
+    )
+
+    expect(result.reduce((sum, item) => sum + item.recommendedResources, 0)).toBeLessThanOrEqual(2)
+  })
+
+  it('returns no recommendations when there is no open demand', async () => {
+    const { getResourceAllocationRecommendations } = await import('./departmentWorkload')
+
+    expect(getResourceAllocationRecommendations(
+      [{ department: 'Roads', ward: 'Ward 1', status: 'Resolved' }],
+      [{ department: 'Roads', available: 5 }]
+    )).toEqual([])
+  })
+})
