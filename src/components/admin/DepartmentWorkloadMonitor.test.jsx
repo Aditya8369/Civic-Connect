@@ -1,4 +1,4 @@
-import { act } from 'react'
+﻿import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   afterEach,
@@ -110,4 +110,33 @@ describe('DepartmentWorkloadMonitor', () => {
     expect(row.textContent).not.toContain('undefined')
     expect(container.textContent).toContain('Capacity threshold:')
   })
+  it('summarizes departments that are over capacity', () => {
+    const workload = [
+      { department: 'Roads', count: 12, isOverCapacity: true },
+      { department: 'Water', count: 3, isOverCapacity: false },
+      { department: 'Sanitation', count: 15, isOverCapacity: true },
+    ]
+
+    act(() => {
+      root.render(<DepartmentWorkloadMonitor workload={workload} threshold={10} />)
+    })
+
+    expect(container.querySelector('[data-testid="high-risk-summary"]').textContent)
+      .toBe('High-risk departments: 2')
+  })
+
+  it('shows zero high-risk departments when all departments are within capacity', () => {
+    const workload = [
+      { department: 'Roads', count: 2, isOverCapacity: false },
+      { department: 'Water', count: 3, isOverCapacity: false },
+    ]
+
+    act(() => {
+      root.render(<DepartmentWorkloadMonitor workload={workload} />)
+    })
+
+    expect(container.querySelector('[data-testid="high-risk-summary"]').textContent)
+      .toBe('High-risk departments: 0')
+  })
 })
+
