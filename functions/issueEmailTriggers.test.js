@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getApps, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
-import { createV1ComplaintTriggers, onIssueCreated, onIssueUpdated } from './triggers.js'
+import {
+  buildEmailDeliveryKey,
+  claimEmailDelivery,
+  createV1ComplaintTriggers,
+  finalizeEmailDelivery,
+  handleComplaintCreate,
+  isEmailOptedOut,
+  onIssueCreated,
+  onIssueUpdated,
+} from './triggers.js'
 import { sendEmail } from './transporter.js'
 
 vi.mock('firebase-admin/app', () => ({ getApps: vi.fn(), initializeApp: vi.fn() }))
@@ -12,6 +21,7 @@ vi.mock('firebase-functions/v2/firestore', () => ({
   onDocumentWritten: (_path, callback) => callback,
 }))
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: vi.fn() }))
+vi.mock('firebase-functions/v1', () => ({}))
 vi.mock('./transporter.js', () => ({ sendEmail: vi.fn() }))
 
 const defaultApp = { name: '[DEFAULT]' }
@@ -108,4 +118,67 @@ it('wires the same owner lookup into the v1 issue callbacks', async () => {
   expect(await onIssueCreatedV1(snapshot(issue), context)).toMatchObject({ success: true, trackingId: issue.complaintId })
   expect(await onIssueUpdatedV1(update(issue, { ...issue, status: 'Resolved' }).data, context)).toMatchObject({ success: true })
   expect(getUser.mock.calls).toEqual([[issue.reportedBy], [issue.reportedBy]])
+})
+
+it('deduplicates replayed complaint create triggers via emailDeliveries ledger (#703)', async () => {
+  const store = new Map()
+  const makeRef = (key) => ({
+    key,
+    set: async (data, opts) => {
+      const prev = opts?.merge ? (store.get(key) || {}) : {}
+      store.set(key, { ...prev, ...data })
+    },
+  })
+  const firestore = {
+    collection: (col) => ({
+      doc: (id) => {
+        if (col === 'users') return { get: async () => ({ exists: true, data: () => ({ notificationPreferences: { emailDigest: true } }) }) }
+        return makeRef(`${col}/${id}`)
+      },
+    }),
+    runTransaction: async (fn) => fn({
+      get: async (ref) => ({ exists: store.has(ref.key), data: () => store.get(ref.key) }),
+      set: (ref, data) => store.set(ref.key, data),
+    }),
+  }
+
+  const first = await handleComplaintCreate(snapshot(issue), context, { firestore, getUserEmail: async () => email })
+  const second = await handleComplaintCreate(snapshot(issue), context, { firestore, getUserEmail: async () => email })
+  expect(first.success).toBe(true)
+  expect(second).toMatchObject({ skipped: true, reason: 'already_sent' })
+  expect(sendEmail).toHaveBeenCalledTimes(1)
+})
+
+it('skips email when user opted out via notificationPreferences.emailDigest = false (#703)', async () => {
+  const firestore = {
+    collection: () => ({
+      doc: () => ({ get: async () => ({ exists: true, data: () => ({ notificationPreferences: { emailDigest: false } }) }) }),
+    }),
+  }
+  expect(await isEmailOptedOut('citizen-42', { firestore })).toBe(true)
+  const res = await handleComplaintCreate(snapshot(issue), context, { firestore, getUserEmail: async () => email })
+  expect(res).toMatchObject({ skipped: true, reason: 'email_opt_out' })
+  expect(sendEmail).not.toHaveBeenCalled()
+})
+
+it('transitions email delivery ledger to dead_letter after max retries (#703)', async () => {
+  const store = new Map()
+  const key = buildEmailDeliveryKey({ eventType: 'submission', complaintId: 'CMP-DLQ' })
+  const firestore = {
+    collection: () => ({
+      doc: (id) => ({
+        key: id,
+        set: async (data, opts) => store.set(id, { ...(opts?.merge ? store.get(id) : {}), ...data }),
+      }),
+    }),
+    runTransaction: async (fn) => fn({
+      get: async (ref) => ({ exists: store.has(ref.key), data: () => store.get(ref.key) }),
+      set: (ref, data) => store.set(ref.key, data),
+    }),
+  }
+
+  const claim = await claimEmailDelivery({ firestore, key, recipientEmail: email, complaintId: 'CMP-DLQ', eventType: 'submission' })
+  expect(claim.claimed).toBe(true)
+  await finalizeEmailDelivery({ firestore, key, result: { success: false, error: 'SMTP 421' }, attempts: 5, maxRetries: 5 })
+  expect(store.get(key).state).toBe('dead_letter')
 })
