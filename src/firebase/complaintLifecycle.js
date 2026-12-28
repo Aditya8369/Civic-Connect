@@ -213,6 +213,25 @@ export async function dispatchComplaintToOfficer(
       options.remarks ||
       `Dispatched to officer ${officer.name || officerId} (Score: ${candidateEvaluation.score}/100)`
 
+    const appealHistory = Array.isArray(complaint.appealHistory)
+      ? [...complaint.appealHistory]
+      : [{
+          ...(complaint.dispute || {}),
+          appealId: disputeReview.appealId,
+          appealStage: 1,
+        }]
+
+    const appealIndex = appealHistory.findIndex(
+      (appeal) => appeal.appealId === disputeReview.appealId
+    )
+
+    if (appealIndex >= 0) {
+      appealHistory[appealIndex] = {
+        ...appealHistory[appealIndex],
+        review: disputeReview,
+      }
+    }
+
     const chained = await stageChainedComplaintEvent(
       transaction,
       firestoreDb,
@@ -581,7 +600,16 @@ export async function disputeComplaintResolution(
     }
 
     const now = serverTimestamp()
+    const previousAppeals = Array.isArray(complaint.appealHistory)
+      ? [...complaint.appealHistory]
+      : []
+
+    const appealId = crypto.randomUUID()
+    const appealStage = previousAppeals.length + 1
+
     const disputeRecord = {
+      appealId,
+      appealStage,
       reason,
       explanation: trimmedExplanation,
       evidence: Array.isArray(evidence) ? evidence : [],
@@ -606,6 +634,7 @@ export async function disputeComplaintResolution(
     transaction.update(complaintRef, {
       status: 'Disputed',
       dispute: disputeRecord,
+      appealHistory: [...previousAppeals, disputeRecord],
       disputedAt: now,
       auditEventCount: chained.auditEventCount,
       auditChainHeadHash: chained.auditChainHeadHash,
@@ -671,10 +700,30 @@ export async function reviewComplaintDispute(
 
     const now = serverTimestamp()
     const disputeReview = {
+      appealId: complaint.dispute?.appealId || null,
       outcome,
       remarks: trimmedRemarks,
       reviewedBy: adminUser.uid,
       reviewedAt: now,
+    }
+
+    const appealHistory = Array.isArray(complaint.appealHistory)
+      ? [...complaint.appealHistory]
+      : [{
+          ...(complaint.dispute || {}),
+          appealId: disputeReview.appealId,
+          appealStage: 1,
+        }]
+
+    const appealIndex = appealHistory.findIndex(
+      (appeal) => appeal.appealId === disputeReview.appealId
+    )
+
+    if (appealIndex >= 0) {
+      appealHistory[appealIndex] = {
+        ...appealHistory[appealIndex],
+        review: disputeReview,
+      }
     }
 
     const chained = await stageChainedComplaintEvent(
@@ -694,6 +743,7 @@ export async function reviewComplaintDispute(
     const updates = {
       status: nextStatus,
       disputeReview,
+      appealHistory,
       auditEventCount: chained.auditEventCount,
       auditChainHeadHash: chained.auditChainHeadHash,
       updatedAt: now,
