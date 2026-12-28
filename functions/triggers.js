@@ -63,6 +63,129 @@ export async function resolveRecipientEmail(data = {}, options = {}) {
   return null
 }
 
+export const EMAIL_DELIVERIES_COLLECTION = 'emailDeliveries'
+export const MAX_EMAIL_DELIVERY_RETRIES = 5
+export const DEFAULT_EMAIL_LEASE_MS = 2 * 60 * 1000
+
+/**
+ * Builds a deterministic idempotency key for transactional complaint emails.
+ */
+export function buildEmailDeliveryKey({ eventType, complaintId, discriminator = '' }) {
+  const safeType = String(eventType || 'event').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_')
+  const safeId = String(complaintId || 'unknown').trim().replace(/[^a-zA-Z0-9_-]/g, '_')
+  const safeDisc = String(discriminator || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_')
+  return safeDisc ? `${safeType}_${safeId}_${safeDisc}` : `${safeType}_${safeId}`
+}
+
+/**
+ * Checks whether a user has explicitly opted out of email digests/notifications.
+ */
+export async function isEmailOptedOut(uid, options = {}) {
+  if (!uid || !options.firestore) return false
+  try {
+    const userSnap = await options.firestore.collection('users').doc(uid).get()
+    if (!userSnap?.exists) return false
+    const prefs = userSnap.data()?.notificationPreferences
+    return prefs?.emailDigest === false
+  } catch (err) {
+    console.warn('[EmailNotification] Preference lookup failed, defaulting to allow:', err?.message || 'unknown')
+    return false
+  }
+}
+
+/**
+ * Atomically claims an email delivery slot in Firestore `emailDeliveries` to prevent
+ * duplicate emails across at-least-once Cloud Function retries.
+ */
+export async function claimEmailDelivery({
+  firestore,
+  key,
+  recipientEmail,
+  complaintId,
+  eventType,
+  nowMs = Date.now(),
+  leaseMs = DEFAULT_EMAIL_LEASE_MS,
+}) {
+  if (!firestore || !key) return { claimed: true }
+  const ref = firestore.collection(EMAIL_DELIVERIES_COLLECTION).doc(key)
+
+  return firestore.runTransaction(async (tx) => {
+    const snap = await tx.get(ref)
+    if (snap?.exists) {
+      const data = snap.data() || {}
+      if (data.state === 'sent') return { claimed: false, reason: 'already_sent' }
+      if (data.state === 'dead_letter') return { claimed: false, reason: 'dead_letter' }
+      if (data.state === 'pending' && Number(data.leaseExpiresAtMs || 0) > nowMs) {
+        return { claimed: false, reason: 'lease_active' }
+      }
+      const attempts = Number(data.attempts || 0) + 1
+      tx.set(ref, {
+        ...data,
+        state: 'pending',
+        attempts,
+        leaseExpiresAtMs: nowMs + leaseMs,
+        updatedAtMs: nowMs,
+      })
+      return { claimed: true, attempts }
+    }
+
+    tx.set(ref, {
+      key,
+      complaintId: complaintId || null,
+      eventType: eventType || 'unknown',
+      recipientHash: recipientEmail ? String(recipientEmail).toLowerCase() : null,
+      state: 'pending',
+      attempts: 1,
+      leaseExpiresAtMs: nowMs + leaseMs,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    })
+    return { claimed: true, attempts: 1 }
+  })
+}
+
+/**
+ * Finalizes a claimed delivery ledger entry as `sent`, `failed`, or `dead_letter`.
+ */
+export async function finalizeEmailDelivery({
+  firestore,
+  key,
+  result,
+  attempts = 1,
+  nowMs = Date.now(),
+  maxRetries = MAX_EMAIL_DELIVERY_RETRIES,
+}) {
+  if (!firestore || !key) return
+  const ref = firestore.collection(EMAIL_DELIVERIES_COLLECTION).doc(key)
+  if (result?.success) {
+    await ref.set(
+      {
+        state: 'sent',
+        messageId: result.messageId || null,
+        fallback: Boolean(result.fallback),
+        sentAtMs: nowMs,
+        updatedAtMs: nowMs,
+        lastError: null,
+      },
+      { merge: true }
+    )
+    return
+  }
+
+  const nextState = attempts >= maxRetries ? 'dead_letter' : 'failed'
+  const backoffMs = Math.min(60 * 60 * 1000, 30_000 * (2 ** Math.max(0, attempts - 1)))
+  await ref.set(
+    {
+      state: nextState,
+      attempts,
+      lastError: String(result?.error || 'unknown_delivery_error').slice(0, 300),
+      nextRetryAtMs: nextState === 'failed' ? nowMs + backoffMs : null,
+      updatedAtMs: nowMs,
+    },
+    { merge: true }
+  )
+}
+
 /**
  * Pure handler for complaint onCreate event
  */
@@ -94,6 +217,40 @@ export async function handleComplaintCreate(snapshot, context = {}, options = {}
       }
     }
 
+    const recipientUid = data.reportedBy || data.userId || data.uid || null
+    if (await isEmailOptedOut(recipientUid, options)) {
+      return {
+        success: false,
+        skipped: true,
+        reason: 'email_opt_out',
+        complaintId,
+        trackingId,
+      }
+    }
+
+    const deliveryKey = buildEmailDeliveryKey({ eventType: 'submission', complaintId })
+    let claimAttempts = 1
+    if (options.firestore && typeof options.firestore.runTransaction === 'function') {
+      const claim = await claimEmailDelivery({
+        firestore: options.firestore,
+        key: deliveryKey,
+        recipientEmail,
+        complaintId,
+        eventType: 'submission',
+      })
+      if (!claim.claimed) {
+        return {
+          success: false,
+          skipped: true,
+          reason: claim.reason,
+          complaintId,
+          trackingId,
+          deliveryKey,
+        }
+      }
+      claimAttempts = claim.attempts || 1
+    }
+
     const trackingLink = options.trackingLink || complaintDetailUrl(context, trackingId, options)
 
     const { subject, html, text } = generateSubmissionReceiptTemplate({
@@ -119,6 +276,15 @@ export async function handleComplaintCreate(snapshot, context = {}, options = {}
       options.transporter,
       options.env
     )
+
+    if (options.firestore && typeof options.firestore.runTransaction === 'function') {
+      await finalizeEmailDelivery({
+        firestore: options.firestore,
+        key: deliveryKey,
+        result,
+        attempts: claimAttempts,
+      })
+    }
 
     return {
       success: result.success,
