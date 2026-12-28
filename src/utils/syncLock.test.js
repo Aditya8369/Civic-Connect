@@ -112,5 +112,45 @@ describe('syncLock (Web Locks cross-tab mutex)', () => {
       expect(result).toBe('fallback-result')
       expect(work).toHaveBeenCalledTimes(1)
     })
+
+    it('prevents overlapping same-tab executions even when Web Locks is unsupported (#706)', async () => {
+      vi.stubGlobal('navigator', {})
+      let releaseFirst
+      const firstPromise = withOfflineSyncLock(
+        () => new Promise((resolve) => { releaseFirst = () => resolve('first') }),
+        'same_tab_test'
+      )
+      const secondResult = await withOfflineSyncLock(() => 'second', 'same_tab_test')
+      expect(secondResult).toBe(false)
+      releaseFirst()
+      expect(await firstPromise).toBe('first')
+    })
+
+    it('enforces localStorage lease contention and reclaims expired stale leases (#706)', async () => {
+      vi.stubGlobal('navigator', {})
+      const backing = new Map()
+      const storage = {
+        getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+        setItem: (k, v) => backing.set(k, v),
+        removeItem: (k) => backing.delete(k),
+      }
+      let now = 1_000
+      backing.set('civic_lock:lease_test', JSON.stringify({ ownerId: 'other-tab', expiresAt: 5_000 }))
+
+      expect(await withOfflineSyncLock(() => 'blocked', 'lease_test', { storage, nowFn: () => now })).toBe(false)
+
+      // Advance past expiry -> stale lease reclaimed
+      now = 6_000
+      expect(await withOfflineSyncLock(() => 'reclaimed', 'lease_test', { storage, nowFn: () => now })).toBe('reclaimed')
+      expect(backing.has('civic_lock:lease_test')).toBe(false)
+    })
+
+    it('returns false immediately when AbortSignal is already aborted (#706)', async () => {
+      const controller = new AbortController()
+      controller.abort()
+      const work = vi.fn()
+      expect(await withOfflineSyncLock(work, 'abort_test', { signal: controller.signal })).toBe(false)
+      expect(work).not.toHaveBeenCalled()
+    })
   })
 })
