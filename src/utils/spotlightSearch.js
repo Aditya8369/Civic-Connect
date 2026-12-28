@@ -36,6 +36,23 @@ export const DEFAULT_MUNICIPAL_WARDS = [
   'Ward 12',
 ]
 
+function getLocationText(location) {
+  if (!location) return ''
+  if (typeof location === 'string') return location
+  if (typeof location === 'object') {
+    return String(location.address || location.label || location.name || '')
+  }
+  return ''
+}
+
+function normalizeWardLabel(raw) {
+  const str = String(raw || '').trim()
+  if (!str) return ''
+  const match = /^ward[-\s]*0*(\d+)$/i.exec(str)
+  if (match) return `Ward ${Number(match[1])}`
+  return str
+}
+
 /**
  * Extracts all unique wards from reports data, falling back to standard wards if none are found.
  * @param {Array} reports
@@ -44,21 +61,22 @@ export const DEFAULT_MUNICIPAL_WARDS = [
 export function extractAvailableWards(reports = []) {
   const wards = new Set()
 
-  reports.forEach((report) => {
+  ;(Array.isArray(reports) ? reports : []).forEach((report) => {
     if (!report) return
 
-    if (report.ward && typeof report.ward === 'string' && report.ward.trim()) {
-      wards.add(report.ward.trim())
+    for (const field of [report.ward, report.wardName, report.wardId]) {
+      if (typeof field === 'string' && field.trim()) {
+        wards.add(normalizeWardLabel(field))
+      }
     }
 
     // Inspect address and location fields for ward references like "Ward 4" or "Ward-12"
-    const locationStr = `${report.address || ''} ${report.location || ''}`
+    const locationStr = `${report.address || ''} ${getLocationText(report.location)}`
     const match = locationStr.match(/Ward[-\s]*\d+/gi)
     if (match) {
       match.forEach((m) => {
-        // Standardize format: "Ward X"
         const num = m.replace(/Ward[-\s]*/i, '').trim()
-        wards.add(`Ward ${num}`)
+        wards.add(`Ward ${Number(num)}`)
       })
     }
   })
@@ -67,7 +85,6 @@ export function extractAvailableWards(reports = []) {
     return [...DEFAULT_MUNICIPAL_WARDS]
   }
 
-  // Include any default wards that might be useful or return discovered wards sorted
   return Array.from(wards).sort((a, b) => {
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
   })
@@ -130,52 +147,100 @@ export function matchesReport(report, search = '', filters = {}) {
   // 4. Ward Filter
   if (ward && ward !== 'all') {
     const targetWard = ward.toLowerCase()
-    const reportWard = (report.ward || '').toLowerCase()
-    const reportAddress = (report.address || '').toLowerCase()
-    const reportLocation = (report.location || '').toLowerCase()
+    const normalizedTarget = normalizeWardLabel(ward).toLowerCase()
+    const reportWard = String(report.ward || '').toLowerCase()
+    const reportWardName = String(report.wardName || '').toLowerCase()
+    const reportWardId = String(report.wardId || '').toLowerCase()
+    const reportAddress = String(report.address || '').toLowerCase()
+    const reportLocation = getLocationText(report.location).toLowerCase()
 
     const matchesWard =
       reportWard === targetWard ||
+      normalizeWardLabel(reportWard).toLowerCase() === normalizedTarget ||
       reportWard.includes(targetWard) ||
+      reportWardName.includes(targetWard) ||
+      reportWardId === targetWard ||
+      normalizeWardLabel(reportWardId).toLowerCase() === normalizedTarget ||
       reportAddress.includes(targetWard) ||
       reportLocation.includes(targetWard)
 
     if (!matchesWard) return false
   }
 
-  // 5. Text Search Query Matching
-  const query = (search || '').trim().toLowerCase()
+  // 5. Text Search Query Matching (supports multi-token matching across fields)
+  const query = String(search || '').trim().toLowerCase()
   if (!query) {
-    // If no search query, all reports that passed the filters are valid matches
     return true
   }
 
-  const title = (report.title || '').toLowerCase()
-  const description = (report.description || '').toLowerCase()
-  const reportCategory = (report.category || '').toLowerCase()
-  const reportWard = (report.ward || '').toLowerCase()
-  const address = (report.address || '').toLowerCase()
-  const location = (report.location || '').toLowerCase()
-  const reportStatus = (report.status || '').toLowerCase()
-  const reportPriority = (report.priority || '').toLowerCase()
-  const displayId = getDisplayId(report).toLowerCase()
-  const complaintId = (report.complaintId || '').toLowerCase()
-  const id = (report.id || '').toLowerCase()
-  const department = (report.department || '').toLowerCase()
+  const haystack = [
+    report.title,
+    report.description,
+    report.category,
+    report.ward,
+    report.wardName,
+    report.wardId,
+    report.address,
+    getLocationText(report.location),
+    report.status,
+    report.priority,
+    getDisplayId(report),
+    report.complaintId,
+    report.id,
+    report.department,
+  ]
+    .filter((v) => v != null && v !== '')
+    .map((v) => String(v).toLowerCase())
+    .join(' ')
 
-  return (
-    title.includes(query) ||
-    description.includes(query) ||
-    reportCategory.includes(query) ||
-    reportWard.includes(query) ||
-    address.includes(query) ||
-    location.includes(query) ||
-    reportStatus.includes(query) ||
-    reportPriority.includes(query) ||
-    displayId.includes(query) ||
-    complaintId.includes(query) ||
-    id.includes(query) ||
-    department.includes(query)
-  )
+  if (haystack.includes(query)) return true
+  const tokens = query.split(/\s+/).filter(Boolean)
+  return tokens.length > 1 && tokens.every((tok) => haystack.includes(tok))
+}
+
+/**
+ * Computes a relevance score for a report against a search query:
+ * exact tracking ID > title prefix/substring > category/department/address > description.
+ */
+export function scoreSpotlightReport(report, search = '') {
+  if (!report) return 0
+  const query = String(search || '').trim().toLowerCase()
+  if (!query) return 1
+
+  const displayId = getDisplayId(report).toLowerCase()
+  const complaintId = String(report.complaintId || '').toLowerCase()
+  const id = String(report.id || '').toLowerCase()
+  const title = String(report.title || '').toLowerCase()
+  const address = `${report.address || ''} ${getLocationText(report.location)}`.toLowerCase()
+  const desc = String(report.description || '').toLowerCase()
+
+  if (displayId === query || complaintId === query || id === query) return 100
+  let score = 0
+  if (displayId.includes(query) || complaintId.includes(query)) score += 60
+  if (title.startsWith(query)) score += 50
+  else if (title.includes(query)) score += 35
+  if (address.includes(query)) score += 20
+  if (desc.includes(query)) score += 10
+
+  const tokens = query.split(/\s+/).filter(Boolean)
+  if (tokens.length > 1) {
+    for (const tok of tokens) {
+      if (title.includes(tok)) score += 10
+      if (address.includes(tok)) score += 6
+      if (desc.includes(tok)) score += 3
+    }
+  }
+  return score
+}
+
+/**
+ * Filters and ranks reports by Spotlight relevance score descending.
+ */
+export function rankSpotlightReports(reports = [], search = '', filters = {}) {
+  if (!Array.isArray(reports)) return []
+  return reports
+    .filter((r) => matchesReport(r, search, filters))
+    .slice()
+    .sort((a, b) => scoreSpotlightReport(b, search) - scoreSpotlightReport(a, search))
 }
 

@@ -3,6 +3,8 @@ import {
   matchesReport,
   extractAvailableWards,
   normalizePriority,
+  scoreSpotlightReport,
+  rankSpotlightReports,
   SPOTLIGHT_CATEGORIES,
   SPOTLIGHT_PRIORITIES,
   SPOTLIGHT_STATUSES,
@@ -209,3 +211,30 @@ describe('Spotlight Search Utilities (spotlightSearch.js)', () => {
   })
 })
 
+
+
+describe('Spotlight object location, ward normalization & relevance ranking (#790)', () => {
+  it('handles object location fields without throwing or leaking [object Object]', () => {
+    const objReport = {
+      id: 'r-obj',
+      complaintId: 'CMP-2026-0777',
+      title: 'Broken Drain Cover',
+      wardId: 'WARD-04',
+      location: { lat: 28.61, lng: 77.2, address: 'Sector 9, Ward-04' },
+    }
+    expect(matchesReport(objReport, 'Sector 9')).toBe(true)
+    expect(matchesReport(objReport, 'Broken Sector')).toBe(true)
+    expect(matchesReport(objReport, '', { ward: 'Ward 4' })).toBe(true)
+    expect(extractAvailableWards([objReport])).toEqual(['Ward 4'])
+  })
+
+  it('ranks exact tracking ID matches ahead of title and description hits', () => {
+    const descMatch = { id: '1', complaintId: 'CMP-1', title: 'Other', description: 'Mentions CMP-99' }
+    const titleMatch = { id: '2', complaintId: 'CMP-2', title: 'CMP-99 follow-up' }
+    const exactId = { id: '3', complaintId: 'CMP-99', title: 'Water Leak' }
+
+    const ranked = rankSpotlightReports([descMatch, titleMatch, exactId], 'CMP-99')
+    expect(ranked.map((r) => r.id)).toEqual(['3', '2', '1'])
+    expect(scoreSpotlightReport(exactId, 'CMP-99')).toBeGreaterThan(scoreSpotlightReport(titleMatch, 'CMP-99'))
+  })
+})
