@@ -4,6 +4,7 @@ import {
   latLngToPixel,
   pixelDistance,
   filterComplaints,
+  filterComplaintsInBounds,
   clusterComplaints,
   calculateMapBounds,
   buildHeatmapPoints,
@@ -190,5 +191,35 @@ describe('buildHeatmapPoints', () => {
   it('ignores invalid entries and handles non-array input', () => {
     expect(buildHeatmapPoints([null, {}, { latitude: 100, longitude: 20 }])).toEqual([])
     expect(buildHeatmapPoints(undefined)).toEqual([])
+  })
+})
+
+
+describe('mapClustering projection guards, multi-facet filtering & bounds culling (#789)', () => {
+  it('returns null for invalid coords in latLngToPixel and Infinity for invalid pixelDistance', () => {
+    expect(latLngToPixel(NaN, 77.2, 12)).toBeNull()
+    expect(latLngToPixel(28.6, Infinity, 12)).toBeNull()
+    expect(pixelDistance(null, { x: 0, y: 0 })).toBe(Infinity)
+    expect(pixelDistance({ x: NaN, y: 0 }, { x: 1, y: 1 })).toBe(Infinity)
+  })
+
+  it('filters by department, wardId, priority, and non-string searchable fields', () => {
+    const items = [
+      { id: '1', complaintId: 1001, department: 'Roads', wardId: 'WARD-01', priority: 'High' },
+      { id: '2', complaintId: 1002, department: 'Water', wardId: 'WARD-02', priority: 'Low' },
+    ]
+    expect(filterComplaints(items, { department: 'Roads', wardId: 'WARD-01', priority: 'High', search: '1001' }).map((i) => i.id)).toEqual(['1'])
+  })
+
+  it('culls off-screen markers using filterComplaintsInBounds', () => {
+    const items = [
+      { id: 'inside', latitude: 28.61, longitude: 77.21 },
+      { id: 'outside', latitude: 29.0, longitude: 78.0 },
+      { id: 'missing' },
+    ]
+    expect(
+      filterComplaintsInBounds(items, { north: 28.7, south: 28.5, east: 77.3, west: 77.1 }).map((i) => i.id)
+    ).toEqual(['inside'])
+    expect(filterComplaintsInBounds(items, null)).toHaveLength(3)
   })
 })
