@@ -283,8 +283,44 @@ export function calculateWardHealthScorecards(
       const category = item.category || 'Other'
       counts.set(category, (counts.get(category) || 0) + 1)
     }
+    const categoryCounts = [...counts].sort((a, b) => b[1] - a[1])
+    const recurringCategory = categoryCounts[0]
+    const unresolvedRate = total > 0 ? openIssues / total : 0
+
+    // Avoid predictions when historical data is insufficient.
+    const predictionAvailable = total >= 5
+    const infrastructureRiskScore = predictionAvailable
+      ? Math.min(
+          100,
+          Math.round(
+            Math.min(40, total * 4) +
+            Math.min(35, (recurringCategory?.[1] || 0) * 7) +
+            unresolvedRate * 25
+          )
+        )
+      : null
+
+    const predictionFactors = predictionAvailable
+      ? [
+          `Historical complaints: ${total}`,
+          `Unresolved complaints: ${openIssues} (${Math.round(unresolvedRate * 100)}%)`,
+          `Most recurring category: ${recurringCategory?.[0] || 'N/A'} (${recurringCategory?.[1] || 0})`,
+        ]
+      : ['At least 5 historical complaints are required']
+
+    const infrastructureRiskLevel = infrastructureRiskScore == null
+      ? 'Insufficient data'
+      : infrastructureRiskScore >= 70
+        ? 'High'
+        : infrastructureRiskScore >= 40
+          ? 'Medium'
+          : 'Low'
     wardScorecards.push({
       ...ward, ...grade, healthScore, policyVersion: policy.version,
+      infrastructureRiskScore,
+      infrastructureRiskLevel,
+      predictionFactors,
+      predictionType: 'Historical complaint-based estimate',
       totalIssues: total, resolvedIssues: resolved, openIssues,
       averageResolutionTimeHours, slaComplianceRate,
       citizenSatisfactionStars: avgRating,
