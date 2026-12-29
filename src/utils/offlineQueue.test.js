@@ -248,3 +248,14 @@ describe('offlineQueue photo evidence preservation (Issue #145)', () => {
     expect(normalizedAudio.type).toBe('audio/ogg')
   })
 })
+
+describe('offlineQueue evidence normalization guardrails (Issue #820)', () => {
+  it('returns null for null, undefined, and non-Blob photo/audio inputs', () => {
+    expect(normalizePhotoFile(null)).toBeNull()
+    expect(normalizePhotoFile(undefined)).toBeNull()
+    expect(normalizePhotoFile({ name: 'not-a-blob' })).toBeNull()
+    expect(normalizeAudioBlob(null)).toBeNull()
+    expect(normalizeAudioBlob(undefined)).toBeNull()
+    expect(normalizeAudioBlob('not-a-blob')).toBeNull()
+  })
+})
