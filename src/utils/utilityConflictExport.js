@@ -11,6 +11,11 @@ function escapeCsvCell(value) {
 }
 
 export function exportConflictsToCsv(conflicts) {
+  const list = Array.isArray(conflicts)
+    ? conflicts.filter((c) => c && typeof c === 'object')
+    : []
+  if (list.length === 0) return false
+
   const headers = [
     'Conflict ID',
     'Excavation Code',
@@ -30,7 +35,7 @@ export function exportConflictsToCsv(conflicts) {
     'Resolution Reason',
   ]
 
-  const rows = conflicts.map((c) => [
+  const rows = list.map((c) => [
     c.id || c.conflictKey || '',
     c.excavationCode || '',
     c.excavationName || '',
@@ -61,9 +66,15 @@ export function exportConflictsToCsv(conflicts) {
   link.download = `utility-conflicts-report-${new Date().toISOString().slice(0, 10)}.csv`
   link.click()
   URL.revokeObjectURL(url)
+  return true
 }
 
 export function exportConflictsToPdf(conflicts) {
+  const list = Array.isArray(conflicts)
+    ? conflicts.filter((c) => c && typeof c === 'object')
+    : []
+  if (list.length === 0) return false
+
   const doc = new jsPDF({ orientation: 'landscape' })
 
   doc.setFontSize(16)
@@ -71,18 +82,22 @@ export function exportConflictsToPdf(conflicts) {
   doc.setFontSize(9)
   doc.setTextColor(100)
   doc.text(
-    `Generated: ${new Date().toLocaleString()} | Total Conflicts: ${conflicts.length}`,
+    `Generated: ${new Date().toLocaleString()} | Total Conflicts: ${list.length}`,
     14,
     22
   )
 
-  const tableBody = conflicts.map((c) => [
+  const tableBody = list.map((c) => [
     c.excavationCode || '-',
     c.utilityCode || '-',
     UTILITY_CATEGORY_MAP[c.utilityCategory]?.label || c.utilityCategory || '-',
     RISK_LEVEL_MAP[c.riskLevel]?.label || c.riskLevel || '-',
     CONFLICT_STATUS_MAP[c.status]?.label || c.status || '-',
-    c.intersects ? 'Overlap' : c.distanceMeters != null ? `${c.distanceMeters}m` : 'N/A',
+    c.intersects
+      ? 'Overlap'
+      : typeof c.distanceMeters === 'number' && Number.isFinite(c.distanceMeters)
+        ? `${c.distanceMeters}m`
+        : 'N/A',
     c.mitigationActions || c.resolutionReason || c.investigationNotes || '-',
   ])
 
