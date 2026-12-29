@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { db } from '@/firebase/services'
+import { formatDateStamp } from '@/utils/csv'
 import { useAuth } from '@/hooks/useAuth'
 import {
   clusterPendingIssuesIntoWorkOrders,
@@ -37,7 +38,7 @@ export function WorkOrderDispatchPanel({ complaints = [] }) {
   const [draftClusters, setDraftClusters] = useState([])
   const [radiusMeters, setRadiusMeters] = useState(2000)
   const [highPriorityOnly, setHighPriorityOnly] = useState(true)
-  const [scheduledDate, setScheduledDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [scheduledDate, setScheduledDate] = useState(() => formatDateStamp(new Date()))
   const [dispatchingId, setDispatchingId] = useState(null)
   const [loadingOrders, setLoadingOrders] = useState(true)
 

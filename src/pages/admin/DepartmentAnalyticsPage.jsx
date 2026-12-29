@@ -3,6 +3,7 @@ import { collection, onSnapshot } from 'firebase/firestore'
 import { Download, BarChart3 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { db } from '@/firebase/services'
+import { formatDateStamp } from '@/utils/csv'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -18,7 +19,7 @@ function downloadCsv(content) {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `department-performance-${new Date().toISOString().slice(0, 10)}.csv`
+  anchor.download = `department-performance-${formatDateStamp(new Date())}.csv`
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()

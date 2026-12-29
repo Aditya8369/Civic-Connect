@@ -128,6 +128,17 @@ describe('formatDateStamp', () => {
     expect(formatDateStamp(lateEvening)).toBe('2026-06-15')
   })
 
+  it('keeps the IST date just after midnight, when the UTC date is still yesterday', () => {
+    vi.stubEnv('TZ', 'Asia/Kolkata')
+    try {
+      const justAfterMidnightIst = new Date('2026-12-29T18:45:00Z') // 00:15 IST on 30 Dec
+      expect(justAfterMidnightIst.toISOString().slice(0, 10)).toBe('2026-12-29')
+      expect(formatDateStamp(justAfterMidnightIst)).toBe('2026-12-30')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('returns an empty string for invalid dates and non-dates', () => {
     expect(formatDateStamp(new Date('nope'))).toBe('')
     expect(formatDateStamp(undefined)).toBe('')
