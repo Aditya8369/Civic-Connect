@@ -69,3 +69,19 @@ describe('CivicImpactCertificate', () => {
     expect(screen.getByText('No achievements unlocked yet. Keep contributing!')).toBeTruthy()
   })
 })
+
+describe('CivicImpactCertificate rank-formatting edge cases (Issue #878)', () => {
+  it('displays Not ranked yet for zero, null, NaN, and Infinity ranks', () => {
+    const { rerender } = render(<CivicImpactCertificate rank={0} />)
+    expect(screen.getByText('Not ranked yet')).toBeTruthy()
+
+    rerender(<CivicImpactCertificate rank={null} />)
+    expect(screen.getByText('Not ranked yet')).toBeTruthy()
+
+    rerender(<CivicImpactCertificate rank={Number.NaN} />)
+    expect(screen.getByText('Not ranked yet')).toBeTruthy()
+
+    rerender(<CivicImpactCertificate rank={Infinity} />)
+    expect(screen.getByText('Not ranked yet')).toBeTruthy()
+  })
+})
