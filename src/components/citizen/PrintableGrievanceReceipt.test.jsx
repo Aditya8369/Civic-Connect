@@ -413,3 +413,10 @@ describe('PrintableGrievanceReceipt Copy-to-Clipboard (Issue #552)', () => {
     expect(liveRegion.textContent).toBe('Unable to copy complaint ID.')
   })
 })
+
+describe('PrintableGrievanceReceipt QR and clipboard recovery (Issue #877)', () => {
+  it('handles missing complaint tracking reference gracefully', () => {
+    expect(getComplaintTrackingUrl({})).toBe('')
+    expect(getComplaintTrackingUrl(null)).toBe('')
+  })
+})
