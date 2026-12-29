@@ -277,3 +277,72 @@ export function summarizeHotspotsAndBreachRisk(complaints = [], options = {}) {
     criticalRiskCount,
   }
 }
+
+
+/**
+ * Forecast ward-level service demand from historical complaint volumes.
+ * Uses average monthly demand and handles missing historical data safely.
+ */
+export function forecastWardServiceDemand(
+  complaints = [],
+  { forecastMonths = 1, nowMs = Date.now() } = {}
+) {
+  if (!Array.isArray(complaints) || complaints.length === 0) {
+    return { forecasts: [], totalHistoricalComplaints: 0 }
+  }
+
+  const horizon = Number.isInteger(forecastMonths) && forecastMonths > 0
+    ? Math.min(forecastMonths, 12)
+    : 1
+
+  const groups = new Map()
+
+  for (const complaint of complaints) {
+    const ward = complaint?.wardId ?? complaint?.ward ?? complaint?.wardNumber
+    const category = complaint?.category || 'Other'
+    const createdMs = toMillis(complaint?.createdAt)
+
+    if (ward == null || createdMs == null || createdMs > nowMs) continue
+
+    const date = new Date(createdMs)
+    const month = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
+    const key = `${ward}::${category}`
+
+    if (!groups.has(key)) {
+      groups.set(key, { wardId: String(ward), category, months: new Map() })
+    }
+
+    const group = groups.get(key)
+    group.months.set(month, (group.months.get(month) || 0) + 1)
+  }
+
+  const forecasts = [...groups.values()].map((group) => {
+    const monthKeys = [...group.months.keys()].sort()
+    const first = new Date(`${monthKeys[0]}-01T00:00:00Z`)
+    const last = new Date(`${monthKeys[monthKeys.length - 1]}-01T00:00:00Z`)
+    const monthSpan =
+      (last.getUTCFullYear() - first.getUTCFullYear()) * 12 +
+      last.getUTCMonth() - first.getUTCMonth() + 1
+
+    const total = [...group.months.values()].reduce((sum, count) => sum + count, 0)
+    const averageMonthlyDemand = total / monthSpan
+
+    return {
+      wardId: group.wardId,
+      category: group.category,
+      historicalComplaints: total,
+      historicalMonths: monthSpan,
+      averageMonthlyDemand: Number(averageMonthlyDemand.toFixed(2)),
+      forecastMonths: horizon,
+      predictedDemand: Number((averageMonthlyDemand * horizon).toFixed(2)),
+      confidence: monthSpan >= 6 ? 'high' : monthSpan >= 3 ? 'medium' : 'low',
+    }
+  })
+
+  return {
+    forecasts: forecasts.sort((a, b) => b.predictedDemand - a.predictedDemand),
+    totalHistoricalComplaints: forecasts.reduce(
+      (sum, item) => sum + item.historicalComplaints, 0
+    ),
+  }
+}

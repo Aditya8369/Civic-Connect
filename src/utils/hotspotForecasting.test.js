@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   detectGeospatialHotspots,
+  forecastWardServiceDemand,
   forecastSlaBreachRisk,
   summarizeHotspotsAndBreachRisk,
 } from './hotspotForecasting'
@@ -104,3 +105,39 @@ describe('Temporal incident correlation (Issue #604)', () => {
     expect(result.noiseCount).toBe(1)
   })
 })
+
+
+describe('Ward-level civic service demand forecasting (Issue #679)', () => {
+  it('forecasts demand separately by ward and service category', () => {
+    const complaints = [
+      { id: '1', wardId: 'W1', category: 'Water', createdAt: '2026-10-05' },
+      { id: '2', wardId: 'W1', category: 'Water', createdAt: '2026-10-15' },
+      { id: '3', wardId: 'W1', category: 'Roads', createdAt: '2026-11-05' },
+      { id: '4', wardId: 'W2', category: 'Water', createdAt: '2026-11-10' },
+    ]
+
+    const result = forecastWardServiceDemand(complaints, {
+      forecastMonths: 2,
+      nowMs: new Date('2026-12-01').getTime(),
+    })
+
+    expect(result.totalHistoricalComplaints).toBe(4)
+    expect(result.forecasts).toHaveLength(3)
+
+    const waterW1 = result.forecasts.find(
+      (item) => item.wardId === 'W1' && item.category === 'Water'
+    )
+
+    expect(waterW1.historicalComplaints).toBe(2)
+    expect(waterW1.predictedDemand).toBe(4)
+    expect(waterW1.forecastMonths).toBe(2)
+  })
+
+  it('handles missing historical data gracefully', () => {
+    expect(forecastWardServiceDemand([])).toEqual({
+      forecasts: [],
+      totalHistoricalComplaints: 0,
+    })
+  })
+})
+
