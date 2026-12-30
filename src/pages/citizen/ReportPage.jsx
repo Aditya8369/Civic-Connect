@@ -1,4 +1,4 @@
-import { enqueueOfflineSubmission } from '@/utils/offlineSyncQueue'
+﻿import { enqueueOfflineSubmission } from '@/utils/offlineSyncQueue'
 import { prepareComplaint, submitOnlineComplaint } from '@/firebase/complaintSubmission'
 import { saveComplaintDraft, getSavedComplaintDrafts, removeOfflineDraftWithIdb } from '@/utils/idbOfflineDrafts'
 import { useState, useEffect, useCallback, useRef } from 'react'
@@ -850,6 +850,8 @@ const remaining = getRemainingCooldown(user?.uid)
     <option value="auto">Auto-detect</option>
     <option value="en">English</option>
     <option value="hi">Hindi</option>
+    <option value="ta">Tamil</option>
+    <option value="bn">Bengali</option>
     <option value="mr">Marathi</option>
     <option value="ta">Tamil</option>
     <option value="te">Telugu</option>
@@ -1570,3 +1572,4 @@ const remaining = getRemainingCooldown(user?.uid)
     </div>
   )
 }
+
