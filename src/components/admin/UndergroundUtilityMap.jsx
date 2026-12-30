@@ -35,10 +35,25 @@ function MapClickHandler({ drawMode, onMapClick }) {
   return null
 }
 
+function isValidLatLng(coords) {
+  return (
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    typeof coords[0] === 'number' &&
+    typeof coords[1] === 'number' &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1]) &&
+    coords[0] >= -90 &&
+    coords[0] <= 90 &&
+    coords[1] >= -180 &&
+    coords[1] <= 180
+  )
+}
+
 function FitToSelected({ targetCenter }) {
   const map = useMap()
   useEffect(() => {
-    if (targetCenter && Array.isArray(targetCenter) && targetCenter.length === 2) {
+    if (map && typeof map.flyTo === 'function' && isValidLatLng(targetCenter)) {
       map.flyTo(targetCenter, Math.max(map.getZoom(), 15), { duration: 0.6 })
     }
   }, [map, targetCenter])
