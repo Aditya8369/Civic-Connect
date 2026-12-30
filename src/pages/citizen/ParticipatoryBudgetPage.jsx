@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+﻿import { useState, useEffect, useMemo } from 'react'
 import {
   CheckCircle2,
   Coins,
@@ -84,7 +84,7 @@ export function ParticipatoryBudgetPage() {
           >
             {wards.map((w) => (
               <option key={w.wardId} value={w.wardId}>
-                {w.wardId} — {w.wardName}
+                {w.wardId} â€” {w.wardName}
               </option>
             ))}
           </select>
@@ -155,7 +155,7 @@ export function ParticipatoryBudgetPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 pt-2 border-t border-gray-100 dark:border-gray-800">
                     <span className="inline-flex items-center gap-1 font-medium text-gray-800 dark:text-gray-200">
                       <Coins className="h-3.5 w-3.5 text-amber-500" />
-                      Est. Cost: ₹{Number(proposal.estimatedCost || 0).toLocaleString()}
+                      Est. Cost: â‚¹{Number(proposal.estimatedCost || 0).toLocaleString()}
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5" />
@@ -167,7 +167,7 @@ export function ParticipatoryBudgetPage() {
                     type="button"
                     size="sm"
                     disabled={
-                      hasVotedInWardCycle || cycleEnded || votingId === proposal.id
+                      hasVotedInWardCycle || cycleEnded || votingId !== null
                     }
                     variant={votedForThis ? 'secondary' : 'default'}
                     onClick={() => handleVote(proposal)}
@@ -198,3 +198,4 @@ export function ParticipatoryBudgetPage() {
     </div>
   )
 }
+
