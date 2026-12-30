@@ -21,6 +21,19 @@ import {
 const DEFAULT_CENTER = [28.6139, 77.209]
 const DEFAULT_ZOOM = 13
 
+function isValidLatLngPair(lat, lng) {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  )
+}
+
 function MapClickListener({ active, onMapClick }) {
   useMapEvents({
     click(e) {
@@ -59,10 +72,12 @@ export function AccessibilityBarrierMap({
   heightClass = 'h-[420px]',
 }) {
   const center = useMemo(() => {
-    if (origin) return [origin.lat, origin.lng]
-    if (pickedLocation) return [pickedLocation.lat, pickedLocation.lng]
-    const firstValid = barriers.find(
-      (b) => typeof b.location?.latitude === 'number' && typeof b.location?.longitude === 'number'
+    if (origin && isValidLatLngPair(origin.lat, origin.lng)) return [origin.lat, origin.lng]
+    if (pickedLocation && isValidLatLngPair(pickedLocation.lat, pickedLocation.lng)) {
+      return [pickedLocation.lat, pickedLocation.lng]
+    }
+    const firstValid = (Array.isArray(barriers) ? barriers : []).find((b) =>
+      isValidLatLngPair(b?.location?.latitude, b?.location?.longitude)
     )
     if (firstValid) return [firstValid.location.latitude, firstValid.location.longitude]
     return DEFAULT_CENTER
