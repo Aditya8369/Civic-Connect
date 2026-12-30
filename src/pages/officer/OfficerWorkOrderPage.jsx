@@ -59,7 +59,9 @@ export function OfficerWorkOrderPage() {
   const { user } = useAuth()
 
   const [workOrder, setWorkOrder] = useState(() => readCachedWorkOrder(id))
+  const [isCachedData, setIsCachedData] = useState(() => Boolean(readCachedWorkOrder(id)))
   const [loading, setLoading] = useState(() => !readCachedWorkOrder(id))
+  const [subscriptionError, setSubscriptionError] = useState('')
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   )
@@ -67,6 +69,7 @@ export function OfficerWorkOrderPage() {
   const [proofFile, setProofFile] = useState(null)
   // Storage refuses a second upload of the same file, so a retry reuses the first one.
   const uploadedProof = useRef(null)
+  const activeIdRef = useRef(id)
   const [resolutionNotes, setResolutionNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [updatingStatus, setUpdatingStatus] = useState(false)
@@ -83,12 +86,23 @@ export function OfficerWorkOrderPage() {
   }, [])
 
   useEffect(() => {
+    activeIdRef.current = id
+    const cached = readCachedWorkOrder(id)
+    setWorkOrder(cached)
+    setIsCachedData(Boolean(cached))
+    setLoading(!cached)
+    setSubscriptionError('')
+    uploadedProof.current = null
+
     if (!id) return undefined
     const unsub = subscribeWorkOrderById(
       id,
       (data) => {
+        if (activeIdRef.current !== id) return
         if (data) {
           setWorkOrder(data)
+          setIsCachedData(false)
+          setSubscriptionError('')
           writeCachedWorkOrder(id, data)
           const openTicketIds = (data.stops || [])
             .filter((s) => s.status !== 'Pending Verification')
@@ -100,7 +114,9 @@ export function OfficerWorkOrderPage() {
         }
         setLoading(false)
       },
-      () => {
+      (err) => {
+        if (activeIdRef.current !== id) return
+        setSubscriptionError(err?.message || 'Live updates unavailable.')
         setLoading(false)
       }
     )
@@ -116,6 +132,16 @@ export function OfficerWorkOrderPage() {
 
   const handleStatusToggle = async (nextFieldState) => {
     if (!workOrder || updatingStatus) return
+    const validStates = Object.values(FIELD_PROGRESS_STATES)
+    if (!validStates.includes(nextFieldState)) {
+      toast.error('Unsupported work order status.')
+      return
+    }
+    if (workOrder.fieldProgressStatus === nextFieldState) {
+      return
+    }
+
+    const previousWorkOrder = workOrder
     const updatedLocal = {
       ...workOrder,
       fieldProgressStatus: nextFieldState,
@@ -134,6 +160,8 @@ export function OfficerWorkOrderPage() {
       await updateWorkOrderFieldStatus(id, { fieldProgressStatus: nextFieldState })
       toast.success(`Status updated: ${nextFieldState}`)
     } catch (err) {
+      setWorkOrder(previousWorkOrder)
+      writeCachedWorkOrder(id, previousWorkOrder)
       toast.error(err?.message || 'Failed to update status')
     } finally {
       setUpdatingStatus(false)
@@ -240,6 +268,16 @@ export function OfficerWorkOrderPage() {
           </Badge>
         )}
       </div>
+
+      {(isCachedData || subscriptionError) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          {subscriptionError || 'Showing cached work-order data until live sync completes.'}
+        </div>
+      )}
 
       <Card>
         <CardHeader className="pb-3">
