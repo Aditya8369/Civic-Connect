@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+﻿import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const rt = vi.hoisted(() => ({
   batch: null,
@@ -218,6 +218,27 @@ describe('emergency broadcasts', () => {
     })
   })
 
+  it('normalizes road closure advisory details', () => {
+    const result = normalizeEmergencyBroadcast({
+      title: 'Road Closed',
+      message: 'Main road is temporarily closed.',
+      roadClosure: {
+        roadName: 'MI Road',
+        closureReason: 'Road repair work',
+        alternativeRoute: 'Use Ajmer Road',
+        expectedReopenAt: '2026-12-30T10:00:00Z',
+        closureStatus: 'active',
+      },
+    })
+
+    expect(result.roadClosure).toEqual({
+      roadName: 'MI Road',
+      closureReason: 'Road repair work',
+      alternativeRoute: 'Use Ajmer Road',
+      expectedReopenAt: '2026-12-30T10:00:00Z',
+      closureStatus: 'active',
+    })
+  })
   describe('timestamps and activity', () => {
     it('reads Firestore timestamps, dates, numbers, and ISO strings', () => {
       expect(
@@ -473,3 +494,4 @@ describe('emergency broadcasts', () => {
     })
   })
 })
+
