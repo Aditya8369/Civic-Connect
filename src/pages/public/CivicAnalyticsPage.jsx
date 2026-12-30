@@ -206,6 +206,8 @@ export function CivicAnalyticsPage() {
   const [sampleIssues, setSampleIssues] = useState([])
   const [heatFilter, setHeatFilter] = useState('all')
   const [loading, setLoading] = useState(true)
+  const [queryError, setQueryError] = useState('')
+  const [retryTrigger, setRetryTrigger] = useState(0)
 
   useEffect(() => {
     // 1. Single-doc real-time listener on `stats/global` (avoids full-collection getDocs reads)
@@ -221,6 +223,7 @@ export function CivicAnalyticsPage() {
     const cacheKey = createNormalizedQueryKey('civic-analytics-heatmap', { limit: 300 })
 
     const runHeatmapLoad = (forceRevalidate = false) => {
+      setQueryError('')
       executeSwrDeltaQuery({
         cacheKey,
         namespace: 'civic-analytics-heatmap',
@@ -244,17 +247,19 @@ export function CivicAnalyticsPage() {
         },
         onData: (records) => {
           if (!active) return
+          setQueryError('')
           setSampleIssues(records)
           setLoading(false)
         },
-      }).catch(() => {
+      }).catch((err) => {
         if (!active) return
         setSampleIssues([])
+        setQueryError(err?.message || 'Failed to load analytics data.')
         setLoading(false)
       })
     }
 
-    runHeatmapLoad(false)
+    runHeatmapLoad(retryTrigger > 0)
     const unsubscribeCache = subscribeQueryCacheInvalidation(
       () => {
         if (active) runHeatmapLoad(true)
@@ -267,7 +272,7 @@ export function CivicAnalyticsPage() {
       unsubStats()
       unsubscribeCache()
     }
-  }, [])
+  }, [retryTrigger])
 
   // Derive KPIs from `stats/global` first, falling back to bounded sample if `stats/global` isn't initialized yet
   const summary = useMemo(() => {
@@ -377,6 +382,27 @@ export function CivicAnalyticsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950" data-testid="civic-analytics-page">
+      {queryError && (
+        <div
+          role="alert"
+          className="mx-auto max-w-7xl px-4 pt-4"
+        >
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+            <span>{queryError}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setLoading(true)
+                setRetryTrigger((c) => c + 1)
+              }}
+            >
+              Retry
+            </Button>
+          </div>
+        </div>
+      )}
       <header className="sticky top-0 z-40 border-b border-gray-200 dark:border-gray-800 bg-white/95 dark:bg-gray-950/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-2.5">
