@@ -9,11 +9,23 @@ const PHONE_REGEX = /(\+?\d[\d\s\-().]{6,}\d)/g
 /**
  * Rounds a GPS coordinate to 3 decimal places (~100m grid) to protect citizen privacy.
  */
-export function fuzzCoordinate(value, decimals = 3) {
-  const num = typeof value === 'number' ? value : parseFloat(value)
-  if (!Number.isFinite(num)) return null
-  const factor = Math.pow(10, decimals)
-  return Math.round(num * factor) / factor
+export function fuzzCoordinate(value, decimals = 3, maxAbs = 180) {
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : NaN
+  if (!Number.isFinite(num) || Math.abs(num) > maxAbs) return null
+
+  const safeDecimals =
+    typeof decimals === 'number' && Number.isFinite(decimals)
+      ? Math.min(6, Math.max(0, Math.floor(decimals)))
+      : 3
+
+  const factor = Math.pow(10, safeDecimals)
+  const rounded = Math.round(num * factor) / factor
+  return Math.abs(rounded) > maxAbs ? null : rounded
 }
 
 /**
@@ -39,31 +51,32 @@ export function scrubPiiText(text) {
  * and fuzzes coordinates to a ~100m grid (3 decimal places).
  */
 export function anonymizeComplaintRecord(complaint = {}, nowMs = Date.now()) {
-  const coords = parseCoordinates(complaint)
-  const fuzzedLat = coords ? fuzzCoordinate(coords.lat, 3) : null
-  const fuzzedLng = coords ? fuzzCoordinate(coords.lng, 3) : null
+  const safeComplaint = complaint && typeof complaint === 'object' ? complaint : {}
+  const coords = parseCoordinates(safeComplaint)
+  const fuzzedLat = coords ? fuzzCoordinate(coords.lat, 3, 90) : null
+  const fuzzedLng = coords ? fuzzCoordinate(coords.lng, 3, 180) : null
 
-  const created = parseTimestamp(complaint.createdAt)
-  const resolved = parseTimestamp(complaint.resolvedAt)
+  const created = parseTimestamp(safeComplaint.createdAt)
+  const resolved = parseTimestamp(safeComplaint.resolvedAt)
 
   return {
-    id: complaint.complaintId || complaint.id || 'UNKNOWN',
-    title: scrubPiiText(complaint.title || 'Civic Issue'),
-    category: complaint.category || 'Other',
-    department: complaint.department || 'General Municipal Operations',
-    status: complaint.status || 'Pending',
-    priority: complaint.priority || complaint.severity || 'Medium',
-    wardId: complaint.wardId || complaint.ward || null,
-    wardName: complaint.wardName || complaint.wardId || 'Ward',
-    zoneName: complaint.zoneName || '',
+    id: safeComplaint.complaintId || safeComplaint.id || 'UNKNOWN',
+    title: scrubPiiText(safeComplaint.title || 'Civic Issue'),
+    category: safeComplaint.category || 'Other',
+    department: safeComplaint.department || 'General Municipal Operations',
+    status: safeComplaint.status || 'Pending',
+    priority: safeComplaint.priority || safeComplaint.severity || 'Medium',
+    wardId: safeComplaint.wardId || safeComplaint.ward || null,
+    wardName: safeComplaint.wardName || safeComplaint.wardId || 'Ward',
+    zoneName: safeComplaint.zoneName || '',
     latitude: fuzzedLat,
     longitude: fuzzedLng,
     upvotesCount: Math.max(
-      Number(complaint.upvotesCount) || 0,
-      Number(complaint.endorsementCount) || 0
+      Number(safeComplaint.upvotesCount) || 0,
+      Number(safeComplaint.endorsementCount) || 0
     ),
-    slaBreached: isSlaBreached(complaint, nowMs),
-    satisfactionRating: ratingOf(complaint),
+    slaBreached: isSlaBreached(safeComplaint, nowMs),
+    satisfactionRating: ratingOf(safeComplaint),
     createdAt: created ? new Date(created).toISOString() : null,
     resolvedAt: resolved ? new Date(resolved).toISOString() : null,
   }
