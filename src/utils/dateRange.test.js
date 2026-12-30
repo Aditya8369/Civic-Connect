@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { matchesDateRange, parseDateInput } from './dateRange'
+import {
+  buildDateRangePreset,
+  matchesDateRange,
+  parseDateInput,
+  validateDateRange,
+} from './dateRange'
 
 const NOW = new Date(2026, 10, 12, 12, 0, 0)
 const HOUR = 3600000
@@ -44,5 +49,33 @@ describe('matchesDateRange', () => {
   it('works with Firestore-style timestamps', () => {
     const ts = { toDate: () => new Date(2026, 10, 5, 9, 0) }
     expect(matchesDateRange(complaint({ createdAt: ts }), '2026-11-05', '2026-11-05')).toBe(true)
+  })
+
+  it('rejects calendar overflow dates while accepting leap-year Feb 29 (#786)', () => {
+    expect(parseDateInput('2026-02-31')).toBeNull()
+    expect(parseDateInput('2026-02-29')).toBeNull()
+    expect(parseDateInput('2026-04-31')).toBeNull()
+    expect(parseDateInput('2026-13-01')).toBeNull()
+    expect(parseDateInput('2028-02-29')).toEqual(new Date(2028, 1, 29, 0, 0, 0, 0))
+  })
+
+  it('detects inverted and malformed bounds via validateDateRange (#786)', () => {
+    expect(validateDateRange('2026-11-20', '2026-11-05')).toMatchObject({
+      valid: false,
+      isInverted: true,
+    })
+    expect(validateDateRange('2026-02-31', '2026-11-05')).toMatchObject({
+      valid: false,
+      isInverted: false,
+    })
+    expect(matchesDateRange(c, '2026-11-20', '2026-11-05')).toBe(false)
+  })
+
+  it('builds local-day filter presets deterministically (#786)', () => {
+    const ref = new Date(2026, 10, 12, 23, 45)
+    expect(buildDateRangePreset('today', ref)).toEqual({ dateFrom: '2026-11-12', dateTo: '2026-11-12' })
+    expect(buildDateRangePreset('7d', ref)).toEqual({ dateFrom: '2026-11-06', dateTo: '2026-11-12' })
+    expect(buildDateRangePreset('month', ref)).toEqual({ dateFrom: '2026-11-01', dateTo: '2026-11-12' })
+    expect(buildDateRangePreset('unknown', ref)).toEqual({ dateFrom: '', dateTo: '' })
   })
 })
