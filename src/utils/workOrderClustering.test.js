@@ -61,3 +61,12 @@ describe('workOrderClustering', () => {
     expect(new Set(orders.flatMap((o) => o.ticketIds)).size).toBe(issues.length)
   })
 })
+
+describe('workOrderClustering empty and invalid-coordinate guardrails (Issue #821)', () => {
+  it('returns empty clusters for empty, null, or undefined complaints', async () => {
+    const { clusterPendingIssuesIntoWorkOrders } = await import('./workOrderClustering')
+    expect(clusterPendingIssuesIntoWorkOrders([])).toEqual([])
+    expect(clusterPendingIssuesIntoWorkOrders(null)).toEqual([])
+    expect(clusterPendingIssuesIntoWorkOrders(undefined)).toEqual([])
+  })
+})
