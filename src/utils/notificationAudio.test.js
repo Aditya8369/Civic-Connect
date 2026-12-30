@@ -1,6 +1,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  AUDIO_TONE_PROFILES,
+  disposeNotificationAudio,
   initializeNotificationAudio,
   playNotificationSound,
   _resetNotificationAudioForTests,
@@ -73,5 +75,50 @@ describe('notificationAudio', () => {
     vi.stubGlobal('AudioContext', undefined)
 
     expect(await initializeNotificationAudio()).toBe(false)
+  })
+})
+
+
+describe('notificationAudio cooldown, node cleanup, profiles & disposal (#793)', () => {
+  it('throttles rapid bursts within cooldown unless bypassCooldown is set', async () => {
+    const osc = {
+      type: '',
+      frequency: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null,
+    }
+    const gain = {
+      gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    const close = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('AudioContext', vi.fn(() => ({
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      close,
+      createOscillator: vi.fn(() => osc),
+      createGain: vi.fn(() => gain),
+    })))
+
+    await initializeNotificationAudio()
+    expect(playNotificationSound({ nowMs: 1_000 })).toBe(true)
+    expect(playNotificationSound({ nowMs: 1_200 })).toBe(false)
+    expect(playNotificationSound({ nowMs: 1_200, tone: 'emergency', bypassCooldown: true })).toBe(true)
+    expect(osc.frequency.setValueAtTime).toHaveBeenLastCalledWith(AUDIO_TONE_PROFILES.emergency.frequency, 0)
+
+    osc.onended()
+    expect(osc.disconnect).toHaveBeenCalled()
+    expect(gain.disconnect).toHaveBeenCalled()
+
+    await disposeNotificationAudio()
+    expect(close).toHaveBeenCalledOnce()
+    expect(playNotificationSound({ nowMs: 5_000 })).toBe(false)
+    _resetNotificationAudioForTests()
+    vi.unstubAllGlobals()
   })
 })
