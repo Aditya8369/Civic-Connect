@@ -85,4 +85,27 @@ describe('sortTrendingIssues', () => {
 
     expect(issues).toEqual(original)
   })
+
+  it('handles null/malformed inputs and breaks ties deterministically without NaN (#788)', () => {
+    expect(getTrendingScore(null, now)).toBe(0)
+    expect(sortTrendingIssues(null, now)).toEqual([])
+
+    const issues = [
+      { id: 'c', status: 'Pending', upvotesCount: 0, createdAt: null },
+      { id: 'b', status: 'Pending', upvotesCount: 0, createdAt: new Date(now) },
+      { id: 'a', status: 'Pending', upvotesCount: 0, createdAt: new Date(now) },
+    ]
+    expect(sortTrendingIssues(issues, now, { deterministicTieBreak: true }).map((i) => i.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('supports configurable gravity and priorityWeights (#788)', () => {
+    const issues = [
+      { id: 'low', status: 'Pending', priority: 'Low', upvotesCount: 4, createdAt: new Date(now) },
+      { id: 'crit', status: 'Pending', priority: 'Critical', upvotesCount: 3, createdAt: new Date(now) },
+    ]
+    const ranked = sortTrendingIssues(issues, now, {
+      priorityWeights: { critical: 2, low: 1 },
+    })
+    expect(ranked.map((i) => i.id)).toEqual(['crit', 'low'])
+  })
 })
