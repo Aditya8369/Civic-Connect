@@ -16,41 +16,83 @@ const CONDITION_WEIGHT = Object.freeze({
   Excellent: 0,
 })
 
+const MS_PER_DAY = 1000 * 60 * 60 * 24
+
+function toValidDate(value) {
+  if (value === null || value === undefined || value === '') return null
+  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
 export function daysBetween(fromIso, toDate = new Date()) {
-  if (!fromIso) return null
-  const from = new Date(fromIso)
-  if (Number.isNaN(from.getTime())) return null
-  return Math.max(0, Math.floor((toDate.getTime() - from.getTime()) / (1000 * 60 * 60 * 24)))
+  const from = toValidDate(fromIso)
+  const to = toValidDate(toDate)
+  if (!from || !to) return null
+  return Math.max(0, Math.floor((to.getTime() - from.getTime()) / MS_PER_DAY))
 }
 
 export function computeNextDueDate(lastMaintenanceDate, intervalDays = 90) {
-  const base = lastMaintenanceDate ? new Date(lastMaintenanceDate) : new Date()
-  if (Number.isNaN(base.getTime())) return null
-  const next = new Date(base.getTime() + Math.max(1, Number(intervalDays) || 90) * 24 * 60 * 60 * 1000)
+  const parsedInterval = Number(intervalDays)
+  if (!Number.isFinite(parsedInterval) || parsedInterval <= 0) {
+    return null
+  }
+
+  const base =
+    lastMaintenanceDate === undefined || lastMaintenanceDate === null
+      ? new Date()
+      : toValidDate(lastMaintenanceDate)
+  if (!base) return null
+
+  const next = new Date(base.getTime() + parsedInterval * MS_PER_DAY)
+  if (Number.isNaN(next.getTime())) return null
   return next.toISOString().slice(0, 10)
 }
 
 export function buildMaintenanceIdempotencyKey(scheduleId, dueDate) {
-  return `pm-${String(scheduleId).trim()}-${String(dueDate).trim()}`
+  const normalizedScheduleId =
+    typeof scheduleId === 'number' && Number.isFinite(scheduleId)
+      ? String(scheduleId)
+      : typeof scheduleId === 'string'
+        ? scheduleId.trim()
+        : ''
+  if (!normalizedScheduleId) {
+    throw new Error('A valid scheduleId is required to build an idempotency key.')
+  }
+
+  const normalizedDueDate = typeof dueDate === 'string' ? dueDate.trim() : ''
+  if (!normalizedDueDate || !toValidDate(normalizedDueDate)) {
+    throw new Error('A valid dueDate is required to build an idempotency key.')
+  }
+
+  return `pm-${normalizedScheduleId}-${normalizedDueDate}`
 }
 
 export function scoreAssetForMaintenance(asset, config = {}, now = new Date()) {
-  const intervalDays =
-    Number(config.intervalDays) ||
-    Number(asset.maintenanceIntervalDays) ||
-    DEFAULT_MAINTENANCE_INTERVALS_DAYS[asset.category] ||
-    90
+  const safeAsset = asset && typeof asset === 'object' ? asset : {}
+  const safeConfig = config && typeof config === 'object' ? config : {}
 
-  const repairCount = Array.isArray(asset.repairHistory) ? asset.repairHistory.length : 0
-  const complaintCount = Array.isArray(asset.linkedComplaintIds) ? asset.linkedComplaintIds.length : 0
-  const elapsedDays = daysBetween(asset.lastMaintenanceDate, now)
-  const conditionScore = CONDITION_WEIGHT[asset.condition] ?? 10
+  const rawInterval =
+    Number(safeConfig.intervalDays) ||
+    Number(safeAsset.maintenanceIntervalDays) ||
+    DEFAULT_MAINTENANCE_INTERVALS_DAYS[safeAsset.category] ||
+    90
+  const intervalDays =
+    Number.isFinite(rawInterval) && rawInterval > 0 ? rawInterval : 90
+
+  const repairCount = Array.isArray(safeAsset.repairHistory)
+    ? safeAsset.repairHistory.filter(Boolean).length
+    : 0
+  const complaintCount = Array.isArray(safeAsset.linkedComplaintIds)
+    ? safeAsset.linkedComplaintIds.filter(Boolean).length
+    : 0
+  const elapsedDays = daysBetween(safeAsset.lastMaintenanceDate, now)
+  const conditionScore = CONDITION_WEIGHT[safeAsset.condition] ?? 10
 
   let score = conditionScore
   const reasons = []
 
   if (conditionScore >= 35) {
-    reasons.push(`Condition is ${asset.condition}`)
+    reasons.push(`Condition is ${safeAsset.condition}`)
   }
   if (complaintCount >= 3) {
     score += Math.min(30, complaintCount * 5)
@@ -68,30 +110,32 @@ export function scoreAssetForMaintenance(asset, config = {}, now = new Date()) {
     reasons.push('No recorded maintenance date')
   }
 
-  const normalizedScore = Math.min(100, score)
-  const recommended = normalizedScore >= (config.threshold ?? 40)
+  const normalizedScore = Math.max(0, Math.min(100, Number.isFinite(score) ? score : 0))
+  const threshold = Number.isFinite(Number(safeConfig.threshold)) ? Number(safeConfig.threshold) : 40
+  const recommended = normalizedScore >= threshold
 
   return {
-    assetId: asset.id || asset.assetId,
-    assetCode: asset.assetId || asset.id,
-    assetName: asset.name,
-    category: asset.category,
-    department: asset.department || '',
-    wardId: asset.wardId || '',
-    wardName: asset.wardName || asset.wardId || '',
+    assetId: safeAsset.id || safeAsset.assetId,
+    assetCode: safeAsset.assetId || safeAsset.id,
+    assetName: safeAsset.name,
+    category: safeAsset.category,
+    department: safeAsset.department || '',
+    wardId: safeAsset.wardId || '',
+    wardName: safeAsset.wardName || safeAsset.wardId || '',
     intervalDays,
     elapsedDays,
     score: normalizedScore,
     recommended,
     priority: normalizedScore >= 75 ? 'Critical' : normalizedScore >= 55 ? 'High' : 'Medium',
     reasons,
-    suggestedDueDate: computeNextDueDate(asset.lastMaintenanceDate, intervalDays),
+    suggestedDueDate: computeNextDueDate(safeAsset.lastMaintenanceDate, intervalDays),
   }
 }
 
 export function generateMaintenanceRecommendations(assets = [], options = {}, now = new Date()) {
+  if (!Array.isArray(assets)) return []
   return assets
-    .filter((asset) => asset.status !== 'Archived')
+    .filter((asset) => asset && asset.status !== 'Archived')
     .map((asset) => scoreAssetForMaintenance(asset, options, now))
     .filter((item) => item.recommended)
     .sort((a, b) => b.score - a.score)
