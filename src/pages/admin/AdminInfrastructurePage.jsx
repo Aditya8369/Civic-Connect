@@ -12,6 +12,7 @@ import {
   ShieldOff,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { formatDateStamp } from '@/utils/csv'
 import {
   INFRASTRUCTURE_CATEGORIES,
   INFRASTRUCTURE_CATEGORY_MAP,
@@ -47,7 +48,7 @@ const EMPTY_ASSET = {
 }
 
 const EMPTY_INSPECTION = {
-  inspectionDate: new Date().toISOString().slice(0, 10),
+  inspectionDate: formatDateStamp(new Date()),
   condition: 'good',
   operationalStatus: 'operational',
   description: '',

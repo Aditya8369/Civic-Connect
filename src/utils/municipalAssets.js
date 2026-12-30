@@ -24,11 +24,13 @@ export const ASSET_STATUSES = Object.freeze([
 ])
 
 export function generateAssetId(category = 'AST', now = new Date()) {
-  const prefix = String(category)
-    .replace(/[^a-zA-Z]/g, '')
-    .slice(0, 3)
-    .toUpperCase() || 'AST'
-  const yyyymm = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`
+  const prefix =
+    String(category ?? 'AST')
+      .replace(/[^a-zA-Z]/g, '')
+      .slice(0, 3)
+      .toUpperCase() || 'AST'
+  const safeNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date()
+  const yyyymm = `${safeNow.getFullYear()}${String(safeNow.getMonth() + 1).padStart(2, '0')}`
   const token =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase()
@@ -37,7 +39,10 @@ export function generateAssetId(category = 'AST', now = new Date()) {
 }
 
 export function validateAssetInput(input = {}) {
-  if (!input.name || !String(input.name).trim()) {
+  if (!input || typeof input !== 'object') {
+    return { valid: false, error: 'Asset name is required.' }
+  }
+  if (typeof input.name !== 'string' || !input.name.trim()) {
     return { valid: false, error: 'Asset name is required.' }
   }
   if (!ASSET_CATEGORIES.includes(input.category)) {

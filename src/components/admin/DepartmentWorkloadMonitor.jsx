@@ -39,6 +39,23 @@ export function DepartmentWorkloadMonitor({
   ).length
   const maxCount = Math.max(...workload.map(({ count }) => count), 1)
 
+  const sanitationComplaints = complaints.filter((complaint) =>
+    /sanitation|garbage|waste|cleanliness/i.test(
+      `${complaint.department || ''} ${complaint.category || ''}`
+    )
+  )
+
+  const sanitationResolved = sanitationComplaints.filter((complaint) =>
+    ['resolved', 'closed'].includes(
+      String(complaint.status || '').toLowerCase()
+    )
+  ).length
+
+  const sanitationPending = sanitationComplaints.length - sanitationResolved
+  const sanitationCoverage = sanitationComplaints.length
+    ? (sanitationResolved / sanitationComplaints.length) * 100
+    : 0
+
   return (
     <Card className="mb-8">
       <CardHeader>
@@ -129,4 +146,5 @@ export function DepartmentWorkloadMonitor({
     </Card>
   )
 }
+
 

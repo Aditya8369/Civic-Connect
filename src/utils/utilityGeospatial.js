@@ -390,3 +390,45 @@ export function detectSpatialConflicts(excavation, utilities, riskConfig = DEFAU
 
   return conflicts
 }
+
+
+/**
+ * Identifies wards whose boundaries intersect a utility outage area.
+ */
+export function mapOutageImpactToWards(outage, wards) {
+  if (
+    !outage?.geometry ||
+    !validateGeoJsonGeometry(outage.geometry).valid ||
+    !Array.isArray(wards)
+  ) {
+    return {
+      valid: false,
+      outageId: outage?.id || null,
+      affectedWards: [],
+      totalAffected: 0,
+    }
+  }
+
+  const affectedWards = wards
+    .filter((ward) => {
+      if (!ward?.id || !ward.geometry) return false
+
+      const relationship = analyzeGeometryRelationship(
+        outage.geometry,
+        ward.geometry
+      )
+
+      return relationship.valid && relationship.intersects
+    })
+    .map((ward) => ({
+      wardId: ward.id,
+      wardName: ward.name || ward.id,
+    }))
+
+  return {
+    valid: true,
+    outageId: outage.id || null,
+    affectedWards,
+    totalAffected: affectedWards.length,
+  }
+}

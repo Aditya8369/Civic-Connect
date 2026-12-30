@@ -4,6 +4,7 @@ import {
   analyzeGeometryRelationship,
   detectSpatialConflicts,
   buildConflictKey,
+  mapOutageImpactToWards,
 } from './utilityGeospatial'
 
 const EXCAVATION_ZONE = {
@@ -127,5 +128,51 @@ describe('utilityGeospatial', () => {
       [utility, utility]
     )
     expect(conflicts).toHaveLength(1)
+  })
+})
+
+
+
+describe('mapOutageImpactToWards', () => {
+  it('identifies wards intersecting an outage area', () => {
+    const outage = {
+      id: 'outage-1',
+      geometry: EXCAVATION_ZONE,
+    }
+
+    const wards = [
+      { id: 'ward-1', name: 'Central Ward', geometry: EXCAVATION_ZONE },
+      {
+        id: 'ward-2',
+        name: 'Other Ward',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[
+            [77.22, 28.62],
+            [77.221, 28.62],
+            [77.221, 28.621],
+            [77.22, 28.621],
+            [77.22, 28.62],
+          ]],
+        },
+      },
+    ]
+
+    const result = mapOutageImpactToWards(outage, wards)
+
+    expect(result.valid).toBe(true)
+    expect(result.totalAffected).toBe(1)
+    expect(result.affectedWards[0].wardId).toBe('ward-1')
+  })
+
+  it('returns an invalid result for missing outage geometry', () => {
+    const result = mapOutageImpactToWards(
+      { id: 'outage-2' },
+      [{ id: 'ward-1', geometry: EXCAVATION_ZONE }]
+    )
+
+    expect(result.valid).toBe(false)
+    expect(result.totalAffected).toBe(0)
+    expect(result.affectedWards).toEqual([])
   })
 })

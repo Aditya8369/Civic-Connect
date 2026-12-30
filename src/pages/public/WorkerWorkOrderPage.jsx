@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
   Camera,
@@ -39,6 +39,8 @@ export function WorkerWorkOrderPage() {
   const [geoCoords, setGeoCoords] = useState(null)
   const [capturingGps, setCapturingGps] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const uploadedBeforeRef = useRef(null)
+  const uploadedAfterRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -63,7 +65,7 @@ export function WorkerWorkOrderPage() {
   }, [ticketId, token])
 
   const handleCaptureGps = () => {
-    if (!navigator.geolocation) {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
       toast.error('Geolocation is not supported on this device.')
       return
     }
@@ -90,7 +92,8 @@ export function WorkerWorkOrderPage() {
     e.preventDefault()
     if (submitting || !ticket) return
 
-    const hasOtp = /^\d{4}$/.test(enteredOtp.trim())
+    const trimmedOtp = enteredOtp.trim()
+    const hasOtp = /^\d{4}$/.test(trimmedOtp)
     const hasGeoPhoto = Boolean(afterFile && geoCoords)
     if (!hasOtp && !hasGeoPhoto) {
       toast.error(
@@ -101,20 +104,22 @@ export function WorkerWorkOrderPage() {
 
     setSubmitting(true)
     try {
-      let beforeUpload = null
-      let afterUpload = null
+      let beforeUpload = uploadedBeforeRef.current
+      let afterUpload = uploadedAfterRef.current
 
-      if (beforeFile) {
+      if (beforeFile && !beforeUpload) {
         beforeUpload = await uploadWorkerProofImage(beforeFile, ticketId, 'before')
+        uploadedBeforeRef.current = beforeUpload
       }
-      if (afterFile) {
+      if (afterFile && !afterUpload) {
         afterUpload = await uploadWorkerProofImage(afterFile, ticketId, 'after')
+        uploadedAfterRef.current = afterUpload
       }
 
       const result = await completeWorkerProofOfWork({
         ticketId,
         token,
-        enteredOtp,
+        enteredOtp: trimmedOtp,
         beforeUpload,
         afterUpload,
         geoCoords,

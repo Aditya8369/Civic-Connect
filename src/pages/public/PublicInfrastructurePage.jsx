@@ -20,13 +20,21 @@ import {
 export function PublicInfrastructurePage() {
   const { assetCode } = useParams()
   const [state, setState] = useState({ loading: true, status: null, asset: null, inspections: [] })
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
     let active = true
     setState({ loading: true, status: null, asset: null, inspections: [] })
     getPublicAssetByCode(assetCode)
       .then((res) => {
-        if (active) setState({ loading: false, ...res })
+        if (!active) return
+        const safeRes = res && typeof res === 'object' ? res : { status: 'not_found' }
+        setState({
+          loading: false,
+          status: safeRes.status || null,
+          asset: safeRes.asset || null,
+          inspections: Array.isArray(safeRes.inspections) ? safeRes.inspections : [],
+        })
       })
       .catch((err) => {
         console.error('Public asset lookup failed:', err)
@@ -35,7 +43,7 @@ export function PublicInfrastructurePage() {
     return () => {
       active = false
     }
-  }, [assetCode])
+  }, [assetCode, retryCount])
 
   if (state.loading) {
     return (
@@ -46,9 +54,14 @@ export function PublicInfrastructurePage() {
     )
   }
 
-  if (state.status === 'invalid_code' || state.status === 'not_found' || state.status === 'error') {
+  if (
+    state.status === 'invalid_code' ||
+    state.status === 'not_found' ||
+    state.status === 'error' ||
+    (state.status !== 'deactivated' && !state.asset)
+  ) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-12 text-center">
+      <div className="mx-auto max-w-lg px-4 py-12 text-center" role={state.status === 'error' ? 'alert' : undefined}>
         <AlertTriangle className="mx-auto h-10 w-10 text-amber-500" />
         <h1 className="mt-3 text-xl font-bold text-gray-900 dark:text-white">
           {state.status === 'invalid_code'
@@ -64,12 +77,23 @@ export function PublicInfrastructurePage() {
               ? 'Please check your connection and try again.'
               : 'No publicly approved municipal asset matches this QR code.'}
         </p>
-        <Link
-          to="/"
-          className="mt-6 inline-flex items-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
-        >
-          Return to Civic-Connect
-        </Link>
+        <div className="mt-6 flex items-center justify-center gap-3">
+          {state.status === 'error' && (
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="inline-flex items-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+            >
+              Retry
+            </button>
+          )}
+          <Link
+            to="/"
+            className="inline-flex items-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700"
+          >
+            Return to Civic-Connect
+          </Link>
+        </div>
       </div>
     )
   }

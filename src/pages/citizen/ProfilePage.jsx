@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Camera, Save, Loader2, BellRing, Trophy } from 'lucide-react'
 import { doc, getDoc } from 'firebase/firestore'
 import { getCitizenComplaintExport, recordCitizenDataExport } from '@/firebase/citizenDataExport'
+import { formatDateStamp } from '@/utils/csv'
 import { db } from '@/firebase/services'
 import { validateProfilePhoto, uploadProfilePhoto } from '@/firebase/storage'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -405,7 +406,7 @@ export function ProfilePage() {
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `my-complaints-${new Date().toISOString().slice(0, 10)}.json`
+      link.download = `my-complaints-${formatDateStamp(new Date())}.json`
       document.body.appendChild(link)
       link.click()
       link.remove()

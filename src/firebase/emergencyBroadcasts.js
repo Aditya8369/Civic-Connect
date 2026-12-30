@@ -1,4 +1,4 @@
-import {
+﻿import {
   collection,
   doc,
   getDocs,
@@ -143,6 +143,21 @@ export function normalizeEmergencyBroadcast(input) {
 
   const expiresAt = input.expiresAt ?? null
 
+  const roadClosure =
+    input.roadClosure && typeof input.roadClosure === 'object'
+      ? {
+          roadName: cleanText(input.roadClosure.roadName, 120),
+          closureReason: cleanText(input.roadClosure.closureReason, 250),
+          alternativeRoute: cleanText(input.roadClosure.alternativeRoute, 250),
+          expectedReopenAt: input.roadClosure.expectedReopenAt || null,
+          closureStatus: ['planned', 'active', 'reopened'].includes(
+            input.roadClosure.closureStatus
+          )
+            ? input.roadClosure.closureStatus
+            : 'active',
+        }
+      : null
+
   return {
     title,
     message,
@@ -154,6 +169,7 @@ export function normalizeEmergencyBroadcast(input) {
     ...(targetRadius ? { targetRadius } : {}),
     ...(targetPolygon ? { targetPolygon } : {}),
     ...(expiresAt ? { expiresAt } : {}),
+    ...(roadClosure ? { roadClosure } : {}),
     geohash,
     geohashes,
   }
@@ -341,3 +357,4 @@ export async function deactivateEmergencyBroadcast(
     ...(actorUid ? { deactivatedBy: actorUid } : {}),
   })
 }
+

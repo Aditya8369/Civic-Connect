@@ -49,6 +49,25 @@ service cloud.firestore {
              get(officerPath).data.get('wardId', null) == issueData.get('wardId', null);
     }
 
+    function isMunicipalCommissioner() {
+      return isAuthenticated() && (
+        request.auth.token.get('role', null) == 'municipal_commissioner' ||
+        (request.auth.token.get('role', null) == null &&
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null) == 'municipal_commissioner')
+      );
+    }
+
+    function isDepartmentHeadForIssue(issueData) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAuthenticated() &&
+        (request.auth.token.get('role', null) == 'department_head' ||
+         (request.auth.token.get('role', null) == null &&
+          exists(userPath) &&
+          get(userPath).data.get('role', null) == 'department_head')) &&
+        exists(userPath) &&
+        get(userPath).data.get('department', '') == issueData.get('department', '');
+    }
     function isNonEmptyString(value, maxLength) {
       return value is string && value.size() > 0 && value.size() <= maxLength;
     }
@@ -686,6 +705,73 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // Independent municipal Ombudsman review records.
+      match /ombudsmanReviews/{reviewId} {
+        function assignedReviewer() {
+          return isMunicipalCommissioner() &&
+            get(/databases/$(database)/documents/issues/$(issueId))
+              .data.get('oversightReviewerUid', null) == request.auth.uid;
+        }
+
+        function departmentCanRead() {
+          return isDepartmentHeadForIssue(
+            get(/databases/$(database)/documents/issues/$(issueId)).data
+          );
+        }
+
+        allow read: if isAdmin() || assignedReviewer() || departmentCanRead();
+
+        allow create: if (isAdmin() || assignedReviewer()) &&
+          request.resource.data.keys().hasOnly([
+            'complaintId', 'reviewerUid', 'reviewerRole',
+            'observations', 'recommendation', 'departmentResponseDeadline',
+            'status', 'createdAt'
+          ]) &&
+          request.resource.data.complaintId == issueId &&
+          request.resource.data.reviewerUid == request.auth.uid &&
+          request.resource.data.reviewerRole == 'municipal_commissioner' &&
+          request.resource.data.observations is string &&
+          request.resource.data.observations.size() > 0 &&
+          request.resource.data.observations.size() <= 5000 &&
+          request.resource.data.recommendation is string &&
+          request.resource.data.recommendation.size() > 0 &&
+          request.resource.data.recommendation.size() <= 3000 &&
+          request.resource.data.departmentResponseDeadline is timestamp &&
+          request.resource.data.status == 'AWAITING_DEPARTMENT_RESPONSE' &&
+          request.resource.data.createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
+      // Department responses are separate, append-only records.
+      match /ombudsmanResponses/{responseId} {
+        function parentIssue() {
+          return get(/databases/$(database)/documents/issues/$(issueId)).data;
+        }
+
+        allow read: if isAdmin() ||
+          (isMunicipalCommissioner() &&
+           parentIssue().get('oversightReviewerUid', null) == request.auth.uid) ||
+          isDepartmentHeadForIssue(parentIssue());
+
+        allow create: if (isAdmin() || isDepartmentHeadForIssue(parentIssue())) &&
+          request.resource.data.keys().hasOnly([
+            'complaintId', 'reviewId', 'department',
+            'responderUid', 'responderRole', 'response', 'createdAt'
+          ]) &&
+          request.resource.data.complaintId == issueId &&
+          request.resource.data.reviewId is string &&
+          exists(/databases/$(database)/documents/issues/$(issueId)/ombudsmanReviews/$(request.resource.data.reviewId)) &&
+          request.resource.data.department == parentIssue().get('department', '') &&
+          request.resource.data.responderUid == request.auth.uid &&
+          request.resource.data.responderRole == 'department_head' &&
+          request.resource.data.response is string &&
+          request.resource.data.response.size() > 0 &&
+          request.resource.data.response.size() <= 5000 &&
+          request.resource.data.createdAt == request.time;
+
+        allow update, delete: if false;
+      }
       match /events/{eventId} {
         function isValidEventSchema() {
           let data = request.resource.data;
@@ -1450,3 +1536,5 @@ service cloud.firestore {
     }
   }
 }
+
+
