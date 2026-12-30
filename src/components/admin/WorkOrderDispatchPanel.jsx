@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { collection, getDocs } from 'firebase/firestore'
 import {
   Route as RouteIcon,
@@ -34,22 +34,37 @@ const workOrderStatusVariant = {
 export function WorkOrderDispatchPanel({ complaints = [] }) {
   const { user } = useAuth()
   const [officers, setOfficers] = useState([])
+  const [officersLoading, setOfficersLoading] = useState(true)
+  const [officersError, setOfficersError] = useState('')
   const [workOrders, setWorkOrders] = useState([])
   const [draftClusters, setDraftClusters] = useState([])
   const [radiusMeters, setRadiusMeters] = useState(2000)
   const [highPriorityOnly, setHighPriorityOnly] = useState(true)
   const [scheduledDate, setScheduledDate] = useState(() => formatDateStamp(new Date()))
   const [dispatchingId, setDispatchingId] = useState(null)
+  const [dispatchErrors, setDispatchErrors] = useState({})
   const [loadingOrders, setLoadingOrders] = useState(true)
+  const fetchingOfficersRef = useRef(false)
+
+  const loadOfficers = useCallback(async () => {
+    if (fetchingOfficersRef.current) return
+    fetchingOfficersRef.current = true
+    setOfficersLoading(true)
+    setOfficersError('')
+    try {
+      const snap = await getDocs(collection(db, 'officers'))
+      setOfficers(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+    } catch (err) {
+      console.warn('Could not load officers list:', err?.message || err)
+      setOfficersError(err?.message || 'Failed to load officers.')
+    } finally {
+      fetchingOfficersRef.current = false
+      setOfficersLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    getDocs(collection(db, 'officers'))
-      .then((snap) => {
-        setOfficers(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-      })
-      .catch((err) => {
-        console.warn('Could not load officers list:', err?.message || err)
-      })
+    loadOfficers()
 
     const unsub = subscribeWorkOrders(
       (list) => {
@@ -59,14 +74,28 @@ export function WorkOrderDispatchPanel({ complaints = [] }) {
       () => setLoadingOrders(false)
     )
     return () => unsub()
-  }, [])
+  }, [loadOfficers])
 
   const handleGenerateClusters = () => {
-    const clusters = clusterPendingIssuesIntoWorkOrders(complaints, {
-      radiusMeters: Number(radiusMeters) || 2000,
-      highPriorityOnly,
-      scheduledDate,
-    })
+    if (!Array.isArray(complaints) || complaints.length === 0) {
+      toast.error('No complaints available for clustering.')
+      setDraftClusters([])
+      return
+    }
+
+    let clusters = []
+    try {
+      clusters = clusterPendingIssuesIntoWorkOrders(complaints, {
+        radiusMeters: Number(radiusMeters) || 2000,
+        highPriorityOnly,
+        scheduledDate,
+      })
+    } catch (err) {
+      console.error('Failed to cluster complaints:', err)
+      toast.error(err?.message || 'Failed to cluster complaints.')
+      setDraftClusters([])
+      return
+    }
 
     if (clusters.length === 0) {
       toast.error('No eligible pending geo-tagged complaints found for clustering.')
@@ -111,16 +140,66 @@ export function WorkOrderDispatchPanel({ complaints = [] }) {
   }
 
   const handleDispatchCluster = async (cluster) => {
+    if (dispatchingId === cluster.tempId) return
+
+    if (!user?.uid) {
+      const msg = 'Admin authentication is required to dispatch work orders.'
+      setDispatchErrors((prev) => ({ ...prev, [cluster.tempId]: msg }))
+      toast.error(msg)
+      return
+    }
+
+    const isValidOfficer =
+      Boolean(cluster.assignedCrewId) &&
+      officers.some((o) => (o.id || o.uid) === cluster.assignedCrewId)
+    if (!isValidOfficer) {
+      const msg = 'Please select a valid officer before dispatching.'
+      setDispatchErrors((prev) => ({ ...prev, [cluster.tempId]: msg }))
+      toast.error(msg)
+      return
+    }
+
+    const dateToCheck = cluster.scheduledDate || scheduledDate
+    const dateMatch = typeof dateToCheck === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateToCheck)
+    const now = new Date()
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`
+
+    if (!dateMatch || Number.isNaN(new Date(`${dateToCheck}T00:00:00`).getTime())) {
+      const msg = 'Please provide a valid scheduled date.'
+      setDispatchErrors((prev) => ({ ...prev, [cluster.tempId]: msg }))
+      toast.error(msg)
+      return
+    }
+    if (dateToCheck < todayStr) {
+      const msg = 'Scheduled date cannot be in the past.'
+      setDispatchErrors((prev) => ({ ...prev, [cluster.tempId]: msg }))
+      toast.error(msg)
+      return
+    }
+
+    setDispatchErrors((prev) => {
+      const next = { ...prev }
+      delete next[cluster.tempId]
+      return next
+    })
+
+    const previousClusters = draftClusters
     setDispatchingId(cluster.tempId)
+    setDraftClusters((prev) => prev.filter((c) => c.tempId !== cluster.tempId))
+
     try {
-      await createWorkOrder(cluster, user?.uid)
-      setDraftClusters((prev) => prev.filter((c) => c.tempId !== cluster.tempId))
+      await createWorkOrder(cluster, user.uid)
       toast.success(
         `Work Order dispatched (${cluster.ticketIds.length} stop${cluster.ticketIds.length === 1 ? '' : 's'}).`
       )
     } catch (err) {
       console.error('Failed to dispatch work order:', err)
-      toast.error(err?.message || 'Failed to dispatch work order')
+      setDraftClusters(previousClusters)
+      const msg = err?.message || 'Failed to dispatch work order'
+      setDispatchErrors((prev) => ({ ...prev, [cluster.tempId]: msg }))
+      toast.error(msg)
     } finally {
       setDispatchingId(null)
     }
@@ -152,7 +231,23 @@ export function WorkOrderDispatchPanel({ complaints = [] }) {
           </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="space-y-3">
+          {officersLoading && (
+            <div className="flex items-center gap-2 text-xs text-gray-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading officers...
+            </div>
+          )}
+          {officersError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+            >
+              <span>{officersError}</span>
+              <Button type="button" size="sm" variant="outline" onClick={loadOfficers} className="h-7 text-xs">
+                Retry
+              </Button>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-4 text-xs">
             <label className="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-300">
               Cluster Radius:
@@ -245,6 +340,7 @@ export function WorkOrderDispatchPanel({ complaints = [] }) {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-800">
                       <select
+                        aria-label={`Assign officer for ${cluster.wardId}`}
                         value={cluster.assignedCrewId}
                         onChange={(e) => handleAssignCrew(cluster.tempId, e.target.value)}
                         className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs dark:border-gray-700 dark:bg-gray-900 flex-1 min-w-[160px]"
@@ -259,6 +355,11 @@ export function WorkOrderDispatchPanel({ complaints = [] }) {
                           )
                         })}
                       </select>
+                      {dispatchErrors[cluster.tempId] && (
+                        <p role="alert" className="w-full text-xs text-red-600 dark:text-red-400">
+                          {dispatchErrors[cluster.tempId]}
+                        </p>
+                      )}
 
                       <Button
                         type="button"
