@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import {
+  Activity,
   AlertTriangle,
   ExternalLink,
   GitBranch,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
+import { AnomalyDetectionPanel } from '@/components/admin/AnomalyDetectionPanel'
 import { useAuth } from '@/hooks/useAuth'
 import {
   DEFAULT_INTELLIGENCE_CONFIG,
@@ -203,6 +205,7 @@ export function AdminIntelligenceCenterPage() {
           { id: 'graph', label: 'Intelligence Graph', icon: GitBranch },
           { id: 'queue', label: `Investigation Queue (${analysis.rootCauses.length})`, icon: ShieldCheck },
           { id: 'interventions', label: `Interventions (${analysis.recommendations.length})`, icon: Lightbulb },
+          { id: 'anomalies', label: 'Complaint Anomalies', icon: Activity },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -421,6 +424,9 @@ export function AdminIntelligenceCenterPage() {
           </div>
         </div>
       )}
+
+      {/* Tab: Complaint Anomalies */}
+      {activeTab === 'anomalies' && <AnomalyDetectionPanel />}
 
       {/* Tab: Preventive Interventions */}
       {activeTab === 'interventions' && (
