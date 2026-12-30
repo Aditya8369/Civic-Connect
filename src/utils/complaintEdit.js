@@ -24,3 +24,29 @@ export function getComplaintEditError(input = {}) {
   }
   return null
 }
+
+/**
+ * Computes minimal trimmed dirty-field patch between original and edited complaint objects.
+ */
+export function getChangedComplaintFields(original = {}, edited = {}) {
+  const patch = {}
+  const changedFields = []
+  const orig = original && typeof original === 'object' ? original : {}
+  const next = edited && typeof edited === 'object' ? edited : {}
+
+  for (const field of Object.keys(COMPLAINT_EDIT_LIMITS)) {
+    if (!Object.hasOwn(next, field)) continue
+    const prevVal = typeof orig[field] === 'string' ? orig[field].trim() : ''
+    const nextVal = typeof next[field] === 'string' ? next[field].trim() : ''
+    if (prevVal !== nextVal) {
+      patch[field] = nextVal
+      changedFields.push(field)
+    }
+  }
+
+  return {
+    changed: changedFields.length > 0,
+    patch,
+    changedFields,
+  }
+}
