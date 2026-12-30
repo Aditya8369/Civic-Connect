@@ -54,9 +54,19 @@ export function getComplaintMarkerColor(complaint) {
  * Independent of DOM / browser environment.
  */
 export function latLngToPixel(lat, lng, zoom) {
-  const siny = Math.min(Math.max(Math.sin((lat * Math.PI) / 180), -0.9999), 0.9999)
-  const scale = 256 * Math.pow(2, zoom)
-  const x = scale * (0.5 + lng / 360)
+  const numLat = Number(lat)
+  const numLng = Number(lng)
+  const numZoom = Number(zoom)
+  if (!Number.isFinite(numLat) || !Number.isFinite(numLng) || !Number.isFinite(numZoom)) {
+    return null
+  }
+  const clampedLat = Math.min(85.0511, Math.max(-85.0511, numLat))
+  const clampedLng = Math.min(180, Math.max(-180, numLng))
+  const clampedZoom = Math.min(22, Math.max(0, numZoom))
+
+  const siny = Math.min(Math.max(Math.sin((clampedLat * Math.PI) / 180), -0.9999), 0.9999)
+  const scale = 256 * Math.pow(2, clampedZoom)
+  const x = scale * (0.5 + clampedLng / 360)
   const y = scale * (0.5 - Math.log((1 + siny) / (1 - siny)) / (4 * Math.PI))
   return { x, y }
 }
@@ -65,13 +75,33 @@ export function latLngToPixel(lat, lng, zoom) {
  * Calculates pixel distance between two projected points.
  */
 export function pixelDistance(p1, p2) {
+  if (
+    !p1 ||
+    !p2 ||
+    !Number.isFinite(p1.x) ||
+    !Number.isFinite(p1.y) ||
+    !Number.isFinite(p2.x) ||
+    !Number.isFinite(p2.y)
+  ) {
+    return Infinity
+  }
   return Math.hypot(p1.x - p2.x, p1.y - p2.y)
 }
 
 /**
- * Filters a list of complaints by category, status, and optional search query.
+ * Filters a list of complaints by category, status, department, wardId, priority, and optional search query.
  */
-export function filterComplaints(complaints, { category = 'All', status = 'All', search = '' } = {}) {
+export function filterComplaints(
+  complaints,
+  {
+    category = 'All',
+    status = 'All',
+    department = 'All',
+    wardId = 'All',
+    priority = 'All',
+    search = '',
+  } = {}
+) {
   if (!Array.isArray(complaints)) return []
 
   return complaints.filter((c) => {
@@ -81,21 +111,64 @@ export function filterComplaints(complaints, { category = 'All', status = 'All',
       return false
     }
 
-    if (status && status !== 'All' && (c.status || '').toLowerCase() !== status.toLowerCase()) {
+    if (status && status !== 'All' && String(c.status || '').toLowerCase() !== status.toLowerCase()) {
+      return false
+    }
+
+    if (department && department !== 'All' && String(c.department || '').toLowerCase() !== department.toLowerCase()) {
+      return false
+    }
+
+    if (wardId && wardId !== 'All' && String(c.wardId || c.ward || '').toLowerCase() !== wardId.toLowerCase()) {
+      return false
+    }
+
+    if (
+      priority &&
+      priority !== 'All' &&
+      String(c.priority || c.severity || '').toLowerCase() !== priority.toLowerCase()
+    ) {
       return false
     }
 
     if (search && search.trim()) {
       const q = search.trim().toLowerCase()
-      const id = (c.complaintId || '').toLowerCase()
-      const title = (c.title || '').toLowerCase()
-      const addr = (c.address || '').toLowerCase()
+      const id = String(c.complaintId ?? '').toLowerCase()
+      const title = String(c.title ?? '').toLowerCase()
+      const addr = String(c.address ?? '').toLowerCase()
       if (!id.includes(q) && !title.includes(q) && !addr.includes(q)) {
         return false
       }
     }
 
     return true
+  })
+}
+
+/**
+ * Culls complaints to those inside the visible `{ north, south, east, west }` bounding box.
+ */
+export function filterComplaintsInBounds(complaints, bounds) {
+  if (!Array.isArray(complaints)) return []
+  if (
+    !bounds ||
+    !Number.isFinite(bounds.north) ||
+    !Number.isFinite(bounds.south) ||
+    !Number.isFinite(bounds.east) ||
+    !Number.isFinite(bounds.west)
+  ) {
+    return complaints.filter(Boolean)
+  }
+
+  return complaints.filter((c) => {
+    const coords = parseCoordinates(c)
+    if (!coords) return false
+    const inLat = coords.lat <= bounds.north && coords.lat >= bounds.south
+    const inLng =
+      bounds.west <= bounds.east
+        ? coords.lng >= bounds.west && coords.lng <= bounds.east
+        : coords.lng >= bounds.west || coords.lng <= bounds.east
+    return inLat && inLng
   })
 }
 
