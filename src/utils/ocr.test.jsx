@@ -762,3 +762,55 @@ describe('light-text fallback', () => {
     expect(psmCalls).toEqual(['3', '11', '3', '6', '3'])
   })
 })
+
+
+describe('Empty-input guardrails and sanitized output (Issue #745)', () => {
+  it('cleanOCRText returns empty string for null, undefined, empty, and whitespace-only inputs', () => {
+    expect(cleanOCRText(null)).toBe('')
+    expect(cleanOCRText(undefined)).toBe('')
+    expect(cleanOCRText('')).toBe('')
+    expect(cleanOCRText('   \n\t  ')).toBe('')
+  })
+
+  it('cleanOCRText normalizes whitespace and trims surrounding spaces', () => {
+    expect(cleanOCRText('  Pothole  on   Main\tStreet  ')).toBe(
+      'Pothole on Main Street'
+    )
+  })
+
+  it('isReadableOCRText returns false for null, undefined, empty, and whitespace-only inputs', () => {
+    expect(isReadableOCRText(null)).toBe(false)
+    expect(isReadableOCRText(undefined)).toBe(false)
+    expect(isReadableOCRText('')).toBe(false)
+    expect(isReadableOCRText('   \n\t  ')).toBe(false)
+  })
+
+  it('extractReadablePhrase returns empty string for null, undefined, empty, and whitespace-only inputs', () => {
+    expect(extractReadablePhrase(null)).toBe('')
+    expect(extractReadablePhrase(undefined)).toBe('')
+    expect(extractReadablePhrase('')).toBe('')
+    expect(extractReadablePhrase('   \n\t  ')).toBe('')
+  })
+
+  it('selectBestOCRLine returns empty string for null, undefined, empty, and whitespace-only inputs', () => {
+    expect(selectBestOCRLine(null)).toBe('')
+    expect(selectBestOCRLine(undefined)).toBe('')
+    expect(selectBestOCRLine('')).toBe('')
+    expect(selectBestOCRLine('   \n\t  ')).toBe('')
+  })
+
+  it('buildOCRSuggestions returns empty suggestions for null, undefined, empty, and whitespace-only inputs', () => {
+    for (const input of [null, undefined, '', '   \n\t  ']) {
+      const result = buildOCRSuggestions(input)
+      expect(result).toBeDefined()
+      expect(result.title ?? '').toBe('')
+      expect(result.description ?? '').toBe('')
+    }
+  })
+
+  it('extractTextFromImage returns empty string gracefully for null or undefined file without creating worker', async () => {
+    await expect(extractTextFromImage(null)).resolves.toBe('')
+    await expect(extractTextFromImage(undefined)).resolves.toBe('')
+    expect(tesseract.createWorker).not.toHaveBeenCalled()
+  })
+})
