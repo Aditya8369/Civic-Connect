@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ensureComplaintId, generateComplaintId, getDisplayId } from './complaintId'
+import {
+  ensureComplaintId,
+  generateComplaintId,
+  getDisplayId,
+  isValidComplaintId,
+  parseComplaintId,
+} from './complaintId'
 import { createTransactionStore } from './testSupport/transactionStore'
 
 const backend = vi.hoisted(() => ({ store: null }))
@@ -125,4 +131,29 @@ it.each([
   ['null complaint', null, 'CMP-2026-XXXX'],
 ])('handles %s correctly', (_description, complaint, expected) => {
   expect(getDisplayId(complaint)).toBe(expected)
+})
+
+
+it('recovers safely from corrupted, negative, or float counter values (#787)', async () => {
+  for (const badValue of [-5, NaN, 1.5, 'not-a-number']) {
+    backend.store.write(counter, { lastNumber: badValue })
+    await expect(generateComplaintId()).resolves.toBe('CMP-2026-0001')
+  }
+})
+
+it('supports isolated year-scoped counters when yearScoped=true (#787)', async () => {
+  expect(await generateComplaintId(undefined, { yearScoped: true, year: 2026 })).toBe('CMP-2026-0001')
+  expect(await generateComplaintId(undefined, { yearScoped: true, year: 2026 })).toBe('CMP-2026-0002')
+  expect(await generateComplaintId(undefined, { yearScoped: true, year: 2027 })).toBe('CMP-2027-0001')
+  expect(backend.store.read('counters/issueCounter_2026')).toEqual({ lastNumber: 2 })
+  expect(backend.store.read('counters/issueCounter_2027')).toEqual({ lastNumber: 1 })
+})
+
+it('validates and parses canonical complaint IDs (#787)', () => {
+  expect(parseComplaintId('CMP-2026-0042')).toEqual({ year: 2026, sequence: 42 })
+  expect(parseComplaintId('CMP-2026-10000')).toEqual({ year: 2026, sequence: 10000 })
+  expect(isValidComplaintId('CMP-2026-0042')).toBe(true)
+  expect(isValidComplaintId('CMP-2026-0000')).toBe(false)
+  expect(isValidComplaintId('CMP-2026-XXXX')).toBe(false)
+  expect(isValidComplaintId(null)).toBe(false)
 })
