@@ -48,6 +48,50 @@ export const FORBIDDEN_TAGS = [
  * @param {string} value - Raw user input.
  * @returns {string} Sanitized plain text string.
  */
+function escapeHtmlEntities(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+/**
+ * Iterative tag-stripping + entity escaping fallback when DOMPurify is unavailable.
+ * Eliminates nested/malformed tag bypasses such as `<scr<script>ipt>`.
+ */
+export function fallbackSanitizePlainText(str) {
+  let prev
+  let current = String(str)
+  do {
+    prev = current
+    current = current.replace(/<[^>]*>/g, '')
+  } while (current !== prev)
+  return escapeHtmlEntities(current).trim()
+}
+
+/**
+ * Ensures any anchor with target="_blank" enforces rel="noopener noreferrer" to prevent reverse tabnabbing.
+ */
+export function enforceNoopenerOnAnchors(html) {
+  if (typeof html !== 'string' || !html.toLowerCase().includes('<a')) return html
+  return html.replace(/<a\b([^>]*)>/gi, (full, attrs) => {
+    if (!/\btarget\s*=\s*(['"]?)_blank\1/i.test(attrs)) {
+      return full
+    }
+    const relMatch = /\brel\s*=\s*(['"])(.*?)\1/i.exec(attrs)
+    if (relMatch) {
+      const tokens = new Set(relMatch[2].split(/\s+/).filter(Boolean).map((t) => t.toLowerCase()))
+      tokens.add('noopener')
+      tokens.add('noreferrer')
+      const updatedAttrs = attrs.replace(relMatch[0], `rel="${Array.from(tokens).join(' ')}"`)
+      return `<a${updatedAttrs}>`
+    }
+    return `<a${attrs} rel="noopener noreferrer">`
+  })
+}
+
 export function sanitizeText(value) {
   if (value == null) return ''
   const str = String(value)
@@ -55,7 +99,7 @@ export function sanitizeText(value) {
 
   const purifier = getPurifier()
   if (typeof purifier?.sanitize !== 'function') {
-    return str.replace(/<[^>]*>/g, '').trim()
+    return fallbackSanitizePlainText(str)
   }
 
   // Pre-strip svg tags while preserving inner text if any
@@ -86,7 +130,7 @@ export function sanitizeMarkdown(value, options = {}) {
 
   const purifier = getPurifier()
   if (typeof purifier?.sanitize !== 'function') {
-    return str.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '').trim()
+    return fallbackSanitizePlainText(str)
   }
 
   const config = {
@@ -98,7 +142,7 @@ export function sanitizeMarkdown(value, options = {}) {
   }
 
   const sanitized = purifier.sanitize(str, config)
-  return typeof sanitized === 'string' ? sanitized.trim() : ''
+  return typeof sanitized === 'string' ? enforceNoopenerOnAnchors(sanitized).trim() : ''
 }
 
 /**
