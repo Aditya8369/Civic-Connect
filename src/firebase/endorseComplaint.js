@@ -119,6 +119,7 @@ export async function endorseComplaint(id, uid, options = {}) {
 
     transaction.set(receiptRef, {
       uid,
+      shardId,
       createdAt: serverTimestamp(),
     })
 
@@ -206,7 +207,10 @@ export async function toggleUpvote(issueId, uid, options = {}) {
         : existingUpvoters.length
 
     const receiptSnap = await transaction.get(receiptRef)
-    const shardSnap = await transaction.get(shardRef)
+    // Remove the vote from the shard the receipt was counted in.
+    const countedShardId = receiptSnap.data?.()?.shardId ?? shardId
+    const countedShardRef = doc(firestoreDb, 'issues', issueId, 'upvoteShards', countedShardId)
+    const shardSnap = await transaction.get(countedShardRef)
     const currentShardCount = shardSnap.exists()
       ? Math.max(0, Number(shardSnap.data()?.count) || 0)
       : 0
@@ -214,14 +218,15 @@ export async function toggleUpvote(issueId, uid, options = {}) {
     const alreadyUpvoted = receiptSnap.exists() || existingUpvoters.includes(uid)
 
     if (alreadyUpvoted) {
+      // Legacy votes have no receipt and were never counted in a shard.
       if (receiptSnap.exists()) {
         transaction.delete(receiptRef)
-      }
-      if (currentShardCount > 0) {
-        transaction.update(shardRef, {
-          count: currentShardCount - 1,
-          updatedAt: serverTimestamp(),
-        })
+        if (currentShardCount > 0) {
+          transaction.update(countedShardRef, {
+            count: currentShardCount - 1,
+            updatedAt: serverTimestamp(),
+          })
+        }
       }
       const nextUpvoters = existingUpvoters.filter((id) => id !== uid)
       const nextCount = Math.max(0, baseCount - 1)
@@ -235,16 +240,17 @@ export async function toggleUpvote(issueId, uid, options = {}) {
 
     transaction.set(receiptRef, {
       uid,
+      shardId,
       createdAt: serverTimestamp(),
     })
 
     if (shardSnap.exists()) {
-      transaction.update(shardRef, {
+      transaction.update(countedShardRef, {
         count: currentShardCount + 1,
         updatedAt: serverTimestamp(),
       })
     } else {
-      transaction.set(shardRef, {
+      transaction.set(countedShardRef, {
         count: 1,
         updatedAt: serverTimestamp(),
       })

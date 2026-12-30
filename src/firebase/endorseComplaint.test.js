@@ -59,6 +59,7 @@ it('creates isolated receipt and shard document without mutating root endorsedBy
   expect(result).toEqual({ added: true, endorsed: true, endorsementCount: 1 })
   expect(runtime.store.read('issues/report-1/endorsements/citizen-1')).toEqual({
     uid: 'citizen-1',
+    shardId: '3',
     createdAt: 'server-time',
   })
   expect(runtime.store.read('issues/report-1/endorsementShards/3')).toEqual({
@@ -128,6 +129,7 @@ it('toggles upvote receipt and shard count up and down atomically', async () => 
   expect(up).toMatchObject({ upvoted: true, delta: 1, upvotesCount: 1, upvoterUids: ['citizen-1'] })
   expect(runtime.store.read('issues/report-1/upvotes/citizen-1')).toEqual({
     uid: 'citizen-1',
+    shardId: '1',
     createdAt: 'server-time',
   })
   expect(runtime.store.read('issues/report-1/upvoteShards/1').count).toBe(1)
@@ -145,6 +147,22 @@ it('uses the same shard when a user adds and removes an upvote', async () => {
   await toggleUpvote('report-1', 'citizen-1')
   expect(runtime.store.read(shardPath).count).toBe(0)
   random.mockRestore()
+})
+
+it('removes a vote from the shard recorded on the receipt', async () => {
+  await toggleUpvote('report-1', 'citizen-1', { shardId: '1' })
+  await toggleUpvote('report-1', 'citizen-1', { shardId: '2' })
+  expect(runtime.store.read('issues/report-1/upvoteShards/1').count).toBe(0)
+  expect(runtime.store.read('issues/report-1/upvoteShards/2')).toBeUndefined()
+})
+
+it('does not touch a shard when removing a legacy vote with no receipt', async () => {
+  runtime.store = createTransactionStore({
+    [issuePath]: { ...fixture, upvoterUids: ['citizen-1'], upvotesCount: 1 },
+    'issues/report-1/upvoteShards/1': { count: 3 },
+  })
+  await toggleUpvote('report-1', 'citizen-1', { shardId: '1' })
+  expect(runtime.store.read('issues/report-1/upvoteShards/1').count).toBe(3)
 })
 
 it('keeps older votes when shards only hold newer ones', async () => {
