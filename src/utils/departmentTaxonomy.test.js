@@ -42,3 +42,84 @@ describe('departmentTaxonomy canonical mapping (#634)', () => {
     expect(roadAliases).toContain('roads & infrastructure')
   })
 })
+
+describe('department directory validation (#861)', () => {
+  it('normalizes department identifiers consistently', () => {
+    expect(normalizeDepartmentId('  ROAD & Infrastructure  ')).toBe('road-infrastructure')
+    expect(normalizeDepartmentId('Water_Supply')).toBe('water-supply')
+    expect(normalizeDepartmentId(null)).toBe('')
+  })
+
+  it('normalizes legacy department record fields', () => {
+    const result = normalizeDepartmentRecord({
+      id: '  WATER_SUPPLY ',
+      name: 'Water Supply',
+      email: ' WATER@EXAMPLE.COM ',
+    })
+
+    expect(result.departmentId).toBe('water-supply')
+    expect(result.departmentName).toBe('Water')
+    expect(result.email).toBe('water@example.com')
+    expect(result.id).toBe('  WATER_SUPPLY ')
+  })
+
+  it('accepts valid records with optional fields absent', () => {
+    expect(validateDepartmentRecord({
+      departmentId: 'roads',
+      departmentName: 'Roads',
+    })).toEqual([])
+  })
+
+  it('rejects malformed email and phone values', () => {
+    const errors = validateDepartmentRecord({
+      departmentId: 'roads',
+      departmentName: 'Roads',
+      email: 'invalid-email',
+      phone: 'abc',
+    })
+
+    expect(errors.map(error => error.code)).toContain('INVALID_EMAIL')
+    expect(errors.map(error => error.code)).toContain('INVALID_PHONE')
+  })
+
+  it('detects duplicate identifiers after normalization', () => {
+    const result = validateDepartmentDirectory([
+      { departmentId: 'Water Supply', departmentName: 'Water' },
+      { departmentId: 'water_supply', departmentName: 'Water Supply' },
+    ])
+
+    expect(result.isValid).toBe(false)
+    expect(result.errors.some(
+      error => error.code === 'DUPLICATE_DEPARTMENT_ID'
+    )).toBe(true)
+  })
+
+  it('rejects missing identifiers and department names', () => {
+    const errors = validateDepartmentRecord({
+      email: 'valid@example.com',
+    })
+
+    expect(errors.map(error => error.code)).toContain('REQUIRED_ID')
+    expect(errors.map(error => error.code)).toContain('REQUIRED_NAME')
+  })
+
+  it('validates optional office hours without rejecting absent values', () => {
+    expect(validateDepartmentRecord({
+      departmentId: 'roads',
+      departmentName: 'Roads',
+    })).toEqual([])
+
+    expect(validateDepartmentRecord({
+      departmentId: 'roads',
+      departmentName: 'Roads',
+      officeHours: { weekdays: 123 },
+    }).some(error => error.code === 'INVALID_OFFICE_HOURS_FIELD')).toBe(true)
+  })
+
+  it('returns a structured error when directory input is not an array', () => {
+    const result = validateDepartmentDirectory(null)
+
+    expect(result.isValid).toBe(false)
+    expect(result.errors[0].code).toBe('INVALID_DIRECTORY')
+  })
+})
