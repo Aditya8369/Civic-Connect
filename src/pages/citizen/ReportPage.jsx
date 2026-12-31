@@ -1,4 +1,4 @@
-﻿import { enqueueOfflineSubmission } from '@/utils/offlineSyncQueue'
+import { enqueueOfflineSubmission } from '@/utils/offlineSyncQueue'
 import { prepareComplaint, submitOnlineComplaint } from '@/firebase/complaintSubmission'
 import { saveComplaintDraft, getSavedComplaintDrafts, removeOfflineDraftWithIdb } from '@/utils/idbOfflineDrafts'
 import { useState, useEffect, useCallback, useRef } from 'react'
@@ -19,6 +19,7 @@ import VoiceRecorder from '@/components/citizen/VoiceRecorder'
 import { buildBilingualComplaintFields } from '@/utils/voiceTranslation'
 import { AITriageCard } from '@/components/citizen/AITriageCard'
 import { analyzeComplaintPhoto } from '@/utils/aiTriage'
+import { getQrAssetByCode } from '@/firebase/qrAssets'
 import {
   buildOCRSuggestions,
   cleanOCRText,
@@ -144,6 +145,31 @@ export function ReportPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const assetParam = searchParams.get('asset')
+  const [scannedAssetCode, setScannedAssetCode] = useState('')
+
+  useEffect(() => {
+    if (!assetParam) return
+    let active = true
+    getQrAssetByCode(assetParam)
+      .then((asset) => {
+        if (!active || !asset) return
+        setScannedAssetCode(asset.assetCode)
+        if (asset.category) setCategory(asset.category)
+        if (asset.latitude !== null && asset.latitude !== undefined) {
+          setLatitude(String(asset.latitude))
+        }
+        if (asset.longitude !== null && asset.longitude !== undefined) {
+          setLongitude(String(asset.longitude))
+        }
+        if (asset.address) setAddress(asset.address)
+        toast.success(`Loaded municipal asset ${asset.assetCode} (${asset.assetType})`)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [assetParam])
   const requestedDraftId = searchParams.get("draft")
   const [editingDraftId, setEditingDraftId] = useState(null)
   const [savingDraft, setSavingDraft] = useState(false)
@@ -714,6 +740,7 @@ const remaining = getRemainingCooldown(user?.uid)
       }
       const complaint = {
         ...fields,
+        ...(scannedAssetCode ? { assetCode: scannedAssetCode } : {}),
         wardId: resolvedJurisdiction?.wardId || null,
         ward: resolvedJurisdiction?.wardId || null,
         wardName: resolvedJurisdiction?.wardName || null,
