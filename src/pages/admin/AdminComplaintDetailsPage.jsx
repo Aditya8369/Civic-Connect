@@ -60,6 +60,10 @@ import { uploadResolutionProof } from '@/firebase/storage'
 import { assignComplaintDepartment } from '@/firebase/complaintDepartment'
 import { getDepartmentRecommendation, getDepartmentWorkload, OPEN_TICKET_STATUSES } from '@/utils/departmentWorkload'
 import { mergeComplaints } from '@/firebase/complaintMerge'
+import {
+  TASKFORCE_DEPARTMENTS,
+  splitIntoDepartmentSubTickets,
+} from '@/firebase/subTickets'
 import { loadResolutionTemplates } from '@/firebase/resolutionTemplates'
 import { fetchOfficerCandidates, rankCandidateOfficers } from '@/firebase/officerDispatch'
 import { applyRetentionHold, releaseRetentionHold } from '@/firebase/evidenceRetention'
@@ -235,6 +239,9 @@ export function AdminComplaintDetailsPage() {
   const [zoomOpen, setZoomOpen] = useState(false)
   const [zoomScale, setZoomScale] = useState(1)
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [splitOpen, setSplitOpen] = useState(false)
+  const [selectedDepts, setSelectedDepts] = useState(['Water', 'Roads'])
+  const [splitting, setSplitting] = useState(false)
   const [candidateComplaints, setCandidateComplaints] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedParentId, setSelectedParentId] = useState('')
@@ -1247,6 +1254,20 @@ export function AdminComplaintDetailsPage() {
                     </Button>
                   )}
 
+                  {!complaint.parentTicketId && complaint.status !== 'Resolved' && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="split-subtickets-btn"
+                      onClick={() => setSplitOpen(true)}
+                      disabled={saving || splitting}
+                      className="gap-1.5"
+                    >
+                      <GitMerge className="h-4 w-4 text-blue-600" />
+                      Split to Multi-Department Sub-Tickets
+                    </Button>
+                  )}
+
                   {complaint.status === 'Disputed' && (
                     <Button
                       onClick={() => setDisputeReviewDialogOpen(true)}
@@ -1616,6 +1637,95 @@ export function AdminComplaintDetailsPage() {
 
                   {complaint.audioNote && (
                     <ComplaintAudioPlayer audioNote={complaint.audioNote} />
+
+              {Array.isArray(complaint.subTickets) && complaint.subTickets.length > 0 && (
+                <div
+                  data-testid="linked-subtickets-panel"
+                  className="mt-4 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 dark:border-blue-900/50 dark:bg-blue-950/20 space-y-2"
+                >
+                  <p className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                    Joint Taskforce Sub-Tickets ({complaint.subTickets.length})
+                  </p>
+                  <div className="space-y-1.5">
+                    {complaint.subTickets.map((sub) => (
+                      <div
+                        key={sub.subTicketId}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-white dark:bg-gray-900 px-3 py-2 text-xs border border-blue-100 dark:border-gray-800"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold text-blue-700 dark:text-blue-400">
+                            {sub.complaintId || sub.subTicketId}
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {sub.department}
+                          </Badge>
+                        </div>
+                        <Badge variant={sub.status === 'Resolved' ? 'success' : 'secondary'} className="text-[10px]">
+                          {sub.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <Dialog open={splitOpen} onOpenChange={setSplitOpen}>
+                <DialogContent className="max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>Split to Multi-Department Sub-Tickets</DialogTitle>
+                    <DialogDescription>
+                      Create linked child tickets in a single atomic batch. The parent ticket cannot be marked Resolved until all sub-tickets are Resolved.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      {TASKFORCE_DEPARTMENTS.map((dept) => {
+                        const checked = selectedDepts.includes(dept)
+                        return (
+                          <label
+                            key={dept}
+                            className="flex items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-800 p-2.5 text-xs font-medium cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedDepts((prev) =>
+                                  checked ? prev.filter((d) => d !== dept) : [...prev, dept]
+                                )
+                              }
+                            />
+                            {dept}
+                          </label>
+                        )
+                      })}
+                    </div>
+                    <Button
+                      type="button"
+                      disabled={splitting || selectedDepts.length === 0}
+                      className="w-full"
+                      onClick={async () => {
+                        setSplitting(true)
+                        try {
+                          const res = await splitIntoDepartmentSubTickets({
+                            parentComplaint: { id, ...complaint },
+                            departments: selectedDepts,
+                            actorUid: user?.uid,
+                          })
+                          toast.success(`Created ${res.subTickets.length} department sub-ticket(s)!`)
+                          setSplitOpen(false)
+                        } catch (err) {
+                          toast.error(err?.message || 'Failed to split sub-tickets')
+                        } finally {
+                          setSplitting(false)
+                        }
+                      }}
+                    >
+                      {splitting ? 'Creating Sub-Tickets...' : `Create ${selectedDepts.length} Sub-Ticket(s)`}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
                   )}
 
                   {(complaint.audioTranscription?.originalTranscript ||
