@@ -99,3 +99,45 @@ export function summarizeAssetLifecycle(asset = {}) {
     needsAttention: ['Poor', 'Critical'].includes(asset.condition) || linkedComplaints.length >= 3,
   }
 }
+
+const INSPECTION_SNAPSHOT_FIELDS = [
+  'assetId',
+  'condition',
+  'maintenanceStatus',
+  'status',
+]
+
+export function normalizeInspectionSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    return null
+  }
+
+  return Object.fromEntries(
+    INSPECTION_SNAPSHOT_FIELDS.map((field) => {
+      const value = snapshot[field]
+      return [
+        field,
+        typeof value === 'string' ? value.trim().toLowerCase() : value ?? null,
+      ]
+    })
+  )
+}
+
+export function compareInspectionSnapshots(previous, current) {
+  const before = normalizeInspectionSnapshot(previous)
+  const after = normalizeInspectionSnapshot(current)
+
+  if (!before || !after) return []
+
+  return INSPECTION_SNAPSHOT_FIELDS.reduce((changes, field) => {
+    if (before[field] !== after[field]) {
+      changes.push({
+        field,
+        previousValue: before[field],
+        currentValue: after[field],
+      })
+    }
+
+    return changes
+  }, [])
+}
