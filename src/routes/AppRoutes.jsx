@@ -67,6 +67,11 @@ const InfrastructureIntelligencePage = lazy(() =>
     default: m.InfrastructureIntelligencePage,
   }))
 )
+const AdminEvidenceVerificationPage = lazy(() =>
+  import('@/pages/admin/AdminEvidenceVerificationPage').then((m) => ({
+    default: m.AdminEvidenceVerificationPage,
+  }))
+)
 const OfficerWorkOrderPage = lazy(() => import('@/pages/officer/OfficerWorkOrderPage').then((m) => ({ default: m.OfficerWorkOrderPage })))
 
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
@@ -130,6 +135,7 @@ export function AppRoutes() {
           <Route path="/admin/infrastructure" element={<AdminInfrastructurePage />} />
           <Route path="/admin/intelligence" element={<AdminIntelligenceCenterPage />} />
           <Route path="/admin/infrastructure-intelligence" element={<InfrastructureIntelligencePage />} />
+          <Route path="/admin/evidence-verification" element={<AdminEvidenceVerificationPage />} />
           <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
           <Route path="/admin/broadcasts" element={<AdminBroadcastPage />} />
           <Route path="/admin/settings" element={<AdminSettingsPage />} />
