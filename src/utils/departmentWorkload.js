@@ -223,3 +223,87 @@ export function getResourceAllocationRecommendations(
       a.ward.localeCompare(b.ward)
   )
 }
+
+// Validates whether a field officer can receive a complaint without dispatching it.
+export function validateWorkerAssignmentEligibility(
+  worker,
+  complaintDepartment,
+  { maxWorkload } = {}
+) {
+  const reasons = []
+
+  if (!worker || typeof worker !== 'object' || Array.isArray(worker)) {
+    return {
+      eligible: false,
+      reasons: [{ code: 'INVALID_WORKER', message: 'Worker record is missing or invalid.' }],
+    }
+  }
+
+  const workerDepartment = String(worker.department || '').trim().toLowerCase()
+  const requiredDepartment = String(complaintDepartment || '').trim().toLowerCase()
+
+  if (!workerDepartment || !requiredDepartment) {
+    reasons.push({
+      code: 'MISSING_DEPARTMENT',
+      message: 'Worker or complaint department is missing.',
+    })
+  } else if (workerDepartment !== requiredDepartment) {
+    reasons.push({
+      code: 'DEPARTMENT_MISMATCH',
+      message: 'Worker department does not match the complaint department.',
+    })
+  }
+
+  if (
+    worker.active === false ||
+    ['inactive', 'disabled', 'suspended'].includes(
+      String(worker.status || '').trim().toLowerCase()
+    )
+  ) {
+    reasons.push({
+      code: 'WORKER_INACTIVE',
+      message: 'Worker is not active.',
+    })
+  }
+
+  if (
+    worker.available === false ||
+    ['unavailable', 'off-duty', 'on-leave'].includes(
+      String(worker.availability || '').trim().toLowerCase()
+    )
+  ) {
+    reasons.push({
+      code: 'WORKER_UNAVAILABLE',
+      message: 'Worker is currently unavailable.',
+    })
+  }
+
+  const currentWorkload = Number(worker.activeComplaints ?? worker.activeCount ?? 0)
+  const configuredLimit = maxWorkload ?? worker.maxCapacity ?? worker.capacity
+
+  if (!Number.isFinite(currentWorkload) || currentWorkload < 0) {
+    reasons.push({
+      code: 'INVALID_WORKLOAD',
+      message: 'Worker workload is invalid.',
+    })
+  } else if (configuredLimit !== undefined && configuredLimit !== null) {
+    const limit = Number(configuredLimit)
+
+    if (!Number.isFinite(limit) || limit < 0) {
+      reasons.push({
+        code: 'INVALID_WORKLOAD_LIMIT',
+        message: 'Worker workload limit is invalid.',
+      })
+    } else if (currentWorkload >= limit) {
+      reasons.push({
+        code: 'WORKLOAD_LIMIT_REACHED',
+        message: 'Worker has reached the maximum workload.',
+      })
+    }
+  }
+
+  return {
+    eligible: reasons.length === 0,
+    reasons,
+  }
+}
