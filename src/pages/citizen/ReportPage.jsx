@@ -19,6 +19,8 @@ import VoiceRecorder from '@/components/citizen/VoiceRecorder'
 import { buildBilingualComplaintFields } from '@/utils/voiceTranslation'
 import { AITriageCard } from '@/components/citizen/AITriageCard'
 import { analyzeComplaintPhoto } from '@/utils/aiTriage'
+import { subscribeActiveSeasonalMode } from '@/firebase/seasonalModes'
+import { computeSlaDeadlineTimestamp, resolveSeasonalPriority } from '@/config/slaRules'
 import {
   buildOCRSuggestions,
   cleanOCRText,
@@ -144,6 +146,14 @@ export function ReportPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const [seasonalModeConfig, setSeasonalModeConfig] = useState(null)
+
+  useEffect(() => {
+    return subscribeActiveSeasonalMode(
+      (cfg) => setSeasonalModeConfig(cfg),
+      () => {}
+    )
+  }, [])
   const requestedDraftId = searchParams.get("draft")
   const [editingDraftId, setEditingDraftId] = useState(null)
   const [savingDraft, setSavingDraft] = useState(false)
@@ -712,8 +722,19 @@ const remaining = getRemainingCooldown(user?.uid)
         const validation = validateComplaintPhoto(photoFile)
         if (!validation.valid) throw new Error(validation.error)
       }
+      const resolvedPriority = resolveSeasonalPriority({
+        category: fields.category,
+        basePriority: triageSeverity || 'Medium',
+        seasonalMode: seasonalModeConfig,
+      })
+      const slaDeadline = computeSlaDeadlineTimestamp(fields.category, '', new Date(), {
+        slaMultiplier: seasonalModeConfig?.slaMultiplier ?? 1.0,
+      })
+
       const complaint = {
         ...fields,
+        slaDeadline,
+        seasonalMode: seasonalModeConfig?.mode || 'normal',
         wardId: resolvedJurisdiction?.wardId || null,
         ward: resolvedJurisdiction?.wardId || null,
         wardName: resolvedJurisdiction?.wardName || null,
@@ -729,8 +750,8 @@ const remaining = getRemainingCooldown(user?.uid)
         audioMimeType: voiceNote?.contentType || null,
         transcript: voiceNote?.transcript || null,
         speechLanguage: voiceNote?.speechLanguage || null,
-        severity: triageSeverity || 'Medium',
-        priority: triageSeverity || 'Medium',
+        severity: resolvedPriority,
+        priority: resolvedPriority,
         aiTriage: aiTriageResult ? {
           category: aiTriageResult.category,
           department: aiTriageResult.department,

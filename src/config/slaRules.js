@@ -1,9 +1,5 @@
 import { Timestamp } from 'firebase/firestore'
 
-/**
- * Static SLA configuration map for all 8 civic complaint categories,
- * mapping each category to its target resolution window in hours.
- */
 export const SLA_CATEGORY_RULES = Object.freeze({
   'Potholes & Road Damage': { targetHours: 168, department: 'Roads' },
   'Streetlight Issues': { targetHours: 24, department: 'Electricity' },
@@ -33,64 +29,43 @@ export function getSlaRuleForCategory(category, department = '') {
   }
 }
 
-export function getSlaHoursForCategory(category, department = '') {
-  return getSlaRuleForCategory(category, department).targetHours
+export function getSlaHoursForCategory(category, department = '', slaMultiplier = 1.0) {
+  const baseHours = getSlaRuleForCategory(category, department).targetHours
+  const safeMult = Math.min(2.0, Math.max(0.25, Number(slaMultiplier) || 1.0))
+  return Math.max(1, Math.round(baseHours * safeMult))
 }
 
 /**
- * Computes the Firestore Timestamp `slaDeadline` at ticket creation.
+ * Computes the Firestore Timestamp `slaDeadline` at ticket creation,
+ * applying any active seasonal `slaMultiplier`.
  */
-export function computeSlaDeadlineTimestamp(category, department = '', createdAt = new Date()) {
-  const hours = getSlaHoursForCategory(category, department)
+export function computeSlaDeadlineTimestamp(
+  category,
+  department = '',
+  createdAt = new Date(),
+  { slaMultiplier = 1.0 } = {}
+) {
+  const hours = getSlaHoursForCategory(category, department, slaMultiplier)
   const baseDate = createdAt instanceof Date ? createdAt : new Date(createdAt)
-  const deadlineDate = new Date(baseDate.getTime() + hours * 3600000)
-  return Timestamp.fromDate(deadlineDate)
-}
-
-function toMillis(ts) {
-  if (!ts) return null
-  if (typeof ts?.toDate === 'function') return ts.toDate().getTime()
-  if (ts instanceof Date) return ts.getTime()
-  if (typeof ts?.seconds === 'number') return ts.seconds * 1000
-  const parsed = new Date(ts).getTime()
-  return Number.isNaN(parsed) ? null : parsed
+  return Timestamp.fromDate(new Date(baseDate.getTime() + hours * 3600000))
 }
 
 /**
- * Formats a compact client-side SLA countdown label (e.g. "Due in 4h" / "Overdue by 2d").
+ * Auto-elevates priority to `Urgent` if `category` is in the active seasonal `priorityCategories`.
  */
-export function formatCompactSlaCountdown(complaint, nowMs = Date.now()) {
-  if (!complaint) return null
-  const status = String(complaint.status || '').toLowerCase()
-  if (status === 'resolved' || status === 'rejected' || status === 'merged - duplicate') {
-    return null
+export function resolveSeasonalPriority({
+  category,
+  basePriority = 'Medium',
+  seasonalMode = null,
+}) {
+  if (!seasonalMode || seasonalMode.mode === 'normal') {
+    return basePriority || 'Medium'
   }
-
-  let deadlineMs =
-    toMillis(complaint.effectiveSlaDeadline) ||
-    toMillis(complaint.slaDeadline)
-
-  if (!deadlineMs) {
-    const createdMs = toMillis(complaint.createdAt)
-    if (!createdMs) return null
-    deadlineMs = createdMs + getSlaHoursForCategory(complaint.category, complaint.department) * 3600000
+  const list = Array.isArray(seasonalMode.priorityCategories)
+    ? seasonalMode.priorityCategories.map((c) => String(c).trim().toLowerCase())
+    : []
+  if (category && list.includes(String(category).trim().toLowerCase())) {
+    return 'Urgent'
   }
-
-  const diffMs = deadlineMs - nowMs
-  const absHours = Math.max(1, Math.round(Math.abs(diffMs) / 3600000))
-  const labelUnit = absHours >= 24 ? `${Math.round(absHours / 24)}d` : `${absHours}h`
-
-  if (diffMs < 0) {
-    return {
-      overdue: true,
-      text: `Overdue by ${labelUnit}`,
-      diffMs,
-    }
-  }
-
-  return {
-    overdue: false,
-    text: `Due in ${labelUnit}`,
-    diffMs,
-  }
+  return basePriority || 'Medium'
 }
