@@ -19,6 +19,7 @@ import {
   QrCode,
   Network,
   Activity,
+  ShieldCheck,
 } from 'lucide-react'
 import { cn } from '@/utils/cn'
 import { useAuth } from '@/hooks/useAuth'
@@ -43,6 +44,7 @@ const adminLinks = [
   { to: '/admin/infrastructure', label: 'Infrastructure QR', icon: QrCode },
   { to: '/admin/intelligence', label: 'Intelligence Center', icon: Network },
   { to: '/admin/infrastructure-intelligence', label: 'Predictive Maintenance', icon: Activity },
+  { to: '/admin/evidence-verification', label: 'Evidence Verification', icon: ShieldCheck },
   { to: '/admin/broadcasts', label: 'emergencyBroadcasts', icon: Megaphone },
   { to: '/admin/notifications', label: 'notifications', icon: Bell },
   { to: '/admin/settings', label: 'settings', icon: Settings },
