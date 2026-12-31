@@ -19,8 +19,16 @@ const SCHEDULES_COLLECTION = 'maintenanceSchedules'
 
 export async function createMaintenanceSchedule(input, actorUid, customDb = db) {
   if (!input?.assetId) throw new Error('Asset is required for a maintenance schedule.')
-  const intervalDays = Math.max(1, Number(input.intervalDays) || 90)
-  const nextDueDate = input.nextDueDate || computeNextDueDate(input.lastMaintenanceDate, intervalDays)
+  const rawInterval = Number(input.intervalDays)
+  const intervalDays =
+    Number.isFinite(rawInterval) && rawInterval > 0
+      ? Math.min(3650, Math.max(1, Math.round(rawInterval)))
+      : 90
+  const nextDueDate =
+    input.nextDueDate || computeNextDueDate(input.lastMaintenanceDate, intervalDays)
+  if (!nextDueDate) {
+    throw new Error('A valid due date is required for a maintenance schedule.')
+  }
 
   const payload = {
     assetId: input.assetId,
