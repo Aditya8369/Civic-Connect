@@ -145,6 +145,14 @@ export function ReportPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const [seasonalModeConfig, setSeasonalModeConfig] = useState(null)
+
+  useEffect(() => {
+    return subscribeActiveSeasonalMode(
+      (cfg) => setSeasonalModeConfig(cfg),
+      () => {}
+    )
+  }, [])
   const requestedDraftId = searchParams.get("draft")
   const [editingDraftId, setEditingDraftId] = useState(null)
   const [savingDraft, setSavingDraft] = useState(false)
@@ -759,8 +767,8 @@ const remaining = getRemainingCooldown(user?.uid)
         audioMimeType: voiceNote?.contentType || null,
         transcript: voiceNote?.transcript || null,
         speechLanguage: voiceNote?.speechLanguage || null,
-        severity: triageSeverity || 'Medium',
-        priority: triageSeverity || 'Medium',
+        severity: resolvedPriority,
+        priority: resolvedPriority,
         aiTriage: aiTriageResult ? {
           category: aiTriageResult.category,
           department: aiTriageResult.department,
