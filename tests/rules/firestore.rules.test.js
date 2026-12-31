@@ -13,6 +13,7 @@ import {
   collectionGroup,
   deleteDoc,
   doc,
+  writeBatch,
   getDoc,
   getDocs,
   query,
@@ -718,7 +719,7 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
         const shard = doc(ref, 'upvoteShards', '1')
 
         await assertSucceeds(runTransaction(db, async (tx) => {
-          tx.set(receipt, { uid, createdAt: serverTimestamp() })
+          tx.set(receipt, { uid, shardId: '1', createdAt: serverTimestamp() })
           tx.set(shard, { count: 1, updatedAt: serverTimestamp() })
           tx.update(ref, { upvoterUids: [uid], upvotesCount: 1, updatedAt: serverTimestamp() })
         }))
@@ -729,6 +730,35 @@ describe('Firestore Security Rules (Issue #20 Hardening)', () => {
         }))
       }
     )
+
+    it.each([
+      ['upvotes', 'upvoteShards'],
+      ['endorsements', 'endorsementShards'],
+    ])('binds %s receipts to their shard counter', async (receipts, shards) => {
+      const db = bob()
+      const ref = doc(db, 'issues', 'issue-pending-alice')
+      const receipt = doc(ref, receipts, 'citizen-bob')
+      const shard = (id) => doc(ref, shards, id)
+      const vote = { uid: 'citizen-bob', shardId: '1', createdAt: serverTimestamp() }
+      const counter = (count) => ({ count, updatedAt: serverTimestamp() })
+
+      // A shard or a receipt on its own is rejected.
+      await assertFails(setDoc(shard('1'), counter(1)))
+      await assertFails(setDoc(receipt, vote))
+
+      // One receipt cannot raise a second shard.
+      await assertFails(writeBatch(db)
+        .set(receipt, vote).set(shard('1'), counter(1)).set(shard('2'), counter(1)).commit())
+
+      await assertSucceeds(writeBatch(db).set(receipt, vote).set(shard('1'), counter(1)).commit())
+
+      // Once voted, the counter cannot be moved again, and the receipt cannot leave without it.
+      await assertFails(updateDoc(shard('1'), counter(2)))
+      await assertFails(updateDoc(shard('1'), counter(0)))
+      await assertFails(deleteDoc(receipt))
+
+      await assertSucceeds(writeBatch(db).delete(receipt).update(shard('1'), counter(0)).commit())
+    })
 
     it('DENIES forged upvote timestamps and arbitrary counter inflation', async () => {
       const db = bob()

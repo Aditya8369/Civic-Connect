@@ -13,6 +13,7 @@ import {
   getDoc,
   serverTimestamp,
   setDoc,
+  writeBatch,
   updateDoc,
 } from 'firebase/firestore'
 import {
@@ -252,10 +253,17 @@ describe('Zero-Trust Authorization Matrix (#514)', () => {
     it('allows citizen to create their own upvote marker and rejects spoofing another user', async () => {
       const db = makeDbForPrincipal('citizen')
       await assertSucceeds(
-        setDoc(doc(db, 'issues', 'issue-1', 'upvotes', 'citizen-alice'), {
-          uid: 'citizen-alice',
-          createdAt: serverTimestamp(),
-        })
+        writeBatch(db)
+          .set(doc(db, 'issues', 'issue-1', 'upvotes', 'citizen-alice'), {
+            uid: 'citizen-alice',
+            shardId: '1',
+            createdAt: serverTimestamp(),
+          })
+          .set(doc(db, 'issues', 'issue-1', 'upvoteShards', '1'), {
+            count: 1,
+            updatedAt: serverTimestamp(),
+          })
+          .commit()
       )
       await assertFails(
         setDoc(doc(db, 'issues', 'issue-1', 'upvotes', 'officer-bob'), {

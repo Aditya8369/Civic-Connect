@@ -603,6 +603,30 @@ service cloud.firestore {
                     resource.data.reportedBy == request.auth.uid &&
                     resource.data.status == 'Pending';
 
+      // Vote receipts and shard counters must change together, in the same atomic write.
+      // The receipt records which shard it was counted in, so one receipt moves one shard by one.
+      function shardCountBefore(col, shardId) {
+        let path = /databases/$(database)/documents/issues/$(issueId)/$(col)/$(shardId);
+        return exists(path) ? get(path).data.count : 0;
+      }
+
+      function shardCountAfter(col, shardId) {
+        return getAfter(/databases/$(database)/documents/issues/$(issueId)/$(col)/$(shardId)).data.count;
+      }
+
+      // +1 is allowed only while the caller's receipt for this shard is being created.
+      function isAddingOwnVote(receiptCol, shardId) {
+        let path = /databases/$(database)/documents/issues/$(issueId)/$(receiptCol)/$(request.auth.uid);
+        return !exists(path) && existsAfter(path) && getAfter(path).data.shardId == shardId;
+      }
+
+      // -1 is allowed only while the caller's receipt is being deleted.
+      // Receipts written before this change have no shardId.
+      function isRemovingOwnVote(receiptCol, shardId) {
+        let path = /databases/$(database)/documents/issues/$(issueId)/$(receiptCol)/$(request.auth.uid);
+        return exists(path) && !existsAfter(path) && get(path).data.get('shardId', shardId) == shardId;
+      }
+
       // Per-user endorsement receipts (/issues/{issueId}/endorsements/{uid})
       // Isolated by uid so citizens cannot enumerate other voters.
       match /endorsements/{uid} {
@@ -611,11 +635,18 @@ service cloud.firestore {
         allow create: if isAuthenticated() &&
                       request.auth.uid == uid &&
                       !exists(/databases/$(database)/documents/issues/$(issueId)/endorsements/$(uid)) &&
-                      request.resource.data.keys().hasOnly(['uid', 'createdAt']) &&
+                      request.resource.data.keys().hasOnly(['uid', 'createdAt', 'shardId']) &&
+                      request.resource.data.shardId is string &&
+                      request.resource.data.shardId.matches('^[0-9]+$') &&
+                      shardCountAfter('endorsementShards', request.resource.data.shardId) ==
+                        shardCountBefore('endorsementShards', request.resource.data.shardId) + 1 &&
                       request.resource.data.uid == uid &&
                       request.resource.data.createdAt == request.time;
         allow update: if false;
-        allow delete: if isAuthenticated() && request.auth.uid == uid;
+        allow delete: if isAuthenticated() && request.auth.uid == uid &&
+                      (!('shardId' in resource.data) ||
+                        shardCountAfter('endorsementShards', resource.data.shardId) ==
+                          shardCountBefore('endorsementShards', resource.data.shardId) - 1);
       }
 
       // Distributed sharded endorsement counters (/issues/{issueId}/endorsementShards/{shardId})
@@ -625,16 +656,18 @@ service cloud.firestore {
                       shardId.matches('^[0-9]+$') &&
                       request.resource.data.keys().hasOnly(['count', 'updatedAt']) &&
                       request.resource.data.count is int &&
-                      request.resource.data.count >= 0 &&
-                      request.resource.data.count <= 1 &&
+                      request.resource.data.count == 1 &&
+                      isAddingOwnVote('endorsements', shardId) &&
                       request.resource.data.updatedAt == request.time;
         allow update: if isAuthenticated() &&
                       shardId.matches('^[0-9]+$') &&
                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count', 'updatedAt']) &&
                       request.resource.data.count is int &&
                       request.resource.data.count >= 0 &&
-                      (request.resource.data.count == resource.data.get('count', 0) + 1 ||
-                       request.resource.data.count == resource.data.get('count', 0) - 1) &&
+                      ((request.resource.data.count == resource.data.get('count', 0) + 1 &&
+                        isAddingOwnVote('endorsements', shardId)) ||
+                       (request.resource.data.count == resource.data.get('count', 0) - 1 &&
+                        isRemovingOwnVote('endorsements', shardId))) &&
                       request.resource.data.updatedAt == request.time;
         allow delete: if false;
       }
@@ -646,11 +679,18 @@ service cloud.firestore {
         allow create: if isAuthenticated() &&
                       request.auth.uid == uid &&
                       !exists(/databases/$(database)/documents/issues/$(issueId)/upvotes/$(uid)) &&
-                      request.resource.data.keys().hasOnly(['uid', 'createdAt']) &&
+                      request.resource.data.keys().hasOnly(['uid', 'createdAt', 'shardId']) &&
+                      request.resource.data.shardId is string &&
+                      request.resource.data.shardId.matches('^[0-9]+$') &&
+                      shardCountAfter('upvoteShards', request.resource.data.shardId) ==
+                        shardCountBefore('upvoteShards', request.resource.data.shardId) + 1 &&
                       request.resource.data.uid == uid &&
                       request.resource.data.createdAt == request.time;
         allow update: if false;
-        allow delete: if isAuthenticated() && request.auth.uid == uid;
+        allow delete: if isAuthenticated() && request.auth.uid == uid &&
+                      (!('shardId' in resource.data) ||
+                        shardCountAfter('upvoteShards', resource.data.shardId) ==
+                          shardCountBefore('upvoteShards', resource.data.shardId) - 1);
       }
 
       // Distributed sharded upvote counters (/issues/{issueId}/upvoteShards/{shardId})
@@ -660,16 +700,18 @@ service cloud.firestore {
                       shardId.matches('^[0-9]+$') &&
                       request.resource.data.keys().hasOnly(['count', 'updatedAt']) &&
                       request.resource.data.count is int &&
-                      request.resource.data.count >= 0 &&
-                      request.resource.data.count <= 1 &&
+                      request.resource.data.count == 1 &&
+                      isAddingOwnVote('upvotes', shardId) &&
                       request.resource.data.updatedAt == request.time;
         allow update: if isAuthenticated() &&
                       shardId.matches('^[0-9]+$') &&
                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count', 'updatedAt']) &&
                       request.resource.data.count is int &&
                       request.resource.data.count >= 0 &&
-                      (request.resource.data.count == resource.data.get('count', 0) + 1 ||
-                       request.resource.data.count == resource.data.get('count', 0) - 1) &&
+                      ((request.resource.data.count == resource.data.get('count', 0) + 1 &&
+                        isAddingOwnVote('upvotes', shardId)) ||
+                       (request.resource.data.count == resource.data.get('count', 0) - 1 &&
+                        isRemovingOwnVote('upvotes', shardId))) &&
                       request.resource.data.updatedAt == request.time;
         allow delete: if false;
       }
