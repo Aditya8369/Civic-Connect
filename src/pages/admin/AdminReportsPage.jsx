@@ -1029,6 +1029,20 @@ export function AdminReportsPage() {
                           </Badge>
                         )
                       })()}
+                      {complaint.textSimilarityFlag && (
+                        <Badge
+                          variant="destructive"
+                          data-testid="text-similarity-badge"
+                          title={
+                            complaint.textSimilarityMatchId
+                              ? `Text similarity ${Math.round((complaint.textSimilarityScore || 0.85) * 100)}% with ${complaint.textSimilarityMatchId}`
+                              : 'High text similarity detected'
+                          }
+                          className="text-[10px] font-bold whitespace-nowrap"
+                        >
+                          Similar Text Alert
+                        </Badge>
+                      )}
                       <SlaBadge
                         complaint={complaint}
                         className="whitespace-nowrap"
