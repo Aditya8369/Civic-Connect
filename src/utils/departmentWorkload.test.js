@@ -103,3 +103,100 @@ describe('getResourceAllocationRecommendations', () => {
     )).toEqual([])
   })
 })
+
+describe('validateWorkerAssignmentEligibility', () => {
+  it('accepts an eligible worker', async () => {
+    const { validateWorkerAssignmentEligibility } = await import('./departmentWorkload')
+
+    expect(validateWorkerAssignmentEligibility({
+      department: 'Roads',
+      active: true,
+      available: true,
+      activeComplaints: 2,
+      maxCapacity: 5,
+    }, 'Roads')).toEqual({
+      eligible: true,
+      reasons: [],
+    })
+  })
+
+  it('rejects department mismatches', async () => {
+    const { validateWorkerAssignmentEligibility } = await import('./departmentWorkload')
+
+    const result = validateWorkerAssignmentEligibility({
+      department: 'Water',
+      active: true,
+    }, 'Roads')
+
+    expect(result.eligible).toBe(false)
+    expect(result.reasons[0].code).toBe('DEPARTMENT_MISMATCH')
+  })
+
+  it('rejects inactive and unavailable workers', async () => {
+    const { validateWorkerAssignmentEligibility } = await import('./departmentWorkload')
+
+    const result = validateWorkerAssignmentEligibility({
+      department: 'Roads',
+      active: false,
+      available: false,
+    }, 'Roads')
+
+    expect(result.reasons.map((reason) => reason.code)).toEqual([
+      'WORKER_INACTIVE',
+      'WORKER_UNAVAILABLE',
+    ])
+  })
+
+  it('enforces configurable workload limits', async () => {
+    const { validateWorkerAssignmentEligibility } = await import('./departmentWorkload')
+
+    const result = validateWorkerAssignmentEligibility({
+      department: 'Roads',
+      activeComplaints: 4,
+    }, 'Roads', { maxWorkload: 4 })
+
+    expect(result.eligible).toBe(false)
+    expect(result.reasons[0].code).toBe('WORKLOAD_LIMIT_REACHED')
+  })
+
+  it('supports existing worker capacity fields', async () => {
+    const { validateWorkerAssignmentEligibility } = await import('./departmentWorkload')
+
+    const result = validateWorkerAssignmentEligibility({
+      department: 'Roads',
+      activeCount: 2,
+      capacity: 5,
+    }, 'Roads')
+
+    expect(result.eligible).toBe(true)
+  })
+
+  it('handles incomplete worker records safely', async () => {
+    const { validateWorkerAssignmentEligibility } = await import('./departmentWorkload')
+
+    expect(validateWorkerAssignmentEligibility(null, 'Roads').eligible).toBe(false)
+
+    const result = validateWorkerAssignmentEligibility({}, 'Roads')
+
+    expect(result.eligible).toBe(false)
+    expect(result.reasons.map((reason) => reason.code)).toContain('MISSING_DEPARTMENT')
+  })
+
+  it('returns structured reasons for multiple eligibility failures', async () => {
+    const { validateWorkerAssignmentEligibility } = await import('./departmentWorkload')
+
+    const result = validateWorkerAssignmentEligibility({
+      department: 'Water',
+      active: false,
+      available: false,
+      activeComplaints: 5,
+    }, 'Roads', { maxWorkload: 5 })
+
+    expect(result.reasons.map((reason) => reason.code)).toEqual([
+      'DEPARTMENT_MISMATCH',
+      'WORKER_INACTIVE',
+      'WORKER_UNAVAILABLE',
+      'WORKLOAD_LIMIT_REACHED',
+    ])
+  })
+})

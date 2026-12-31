@@ -143,6 +143,13 @@ export async function stageComplaint(transaction, issueRef, complaint, session, 
     aiTriage: complaint.aiTriage || null,
     reportedBy: userId,
     ...evidence,
+    textSimilarityFlag: Boolean(complaint.textSimilarityFlag),
+    ...(complaint.textSimilarityScore !== undefined
+      ? { textSimilarityScore: complaint.textSimilarityScore }
+      : {}),
+    ...(complaint.textSimilarityMatchId
+      ? { textSimilarityMatchId: complaint.textSimilarityMatchId }
+      : {}),
     endorsedBy: [],
     endorsementCount: 0,
     upvotesCount: 0,

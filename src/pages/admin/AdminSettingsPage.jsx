@@ -22,6 +22,12 @@ import {
 } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { useAuth } from '@/hooks/useAuth'
+import {
+  DEFAULT_SEASONAL_CONFIGS,
+  SEASONAL_MODES,
+  saveActiveSeasonalMode,
+  subscribeActiveSeasonalMode,
+} from '@/firebase/seasonalModes'
 import { useLanguage } from '@/contexts/LanguageContext'
 import {
   getPushPermissionStatus,
@@ -79,6 +85,23 @@ export function AdminSettingsPage() {
   const [templateTitle, setTemplateTitle] = useState('')
   const [templateBody, setTemplateBody] = useState('')
   const [editingTemplateId, setEditingTemplateId] = useState(null)
+  const [seasonalMode, setSeasonalMode] = useState('normal')
+  const [slaMultiplier, setSlaMultiplier] = useState(1.0)
+  const [priorityCategoriesText, setPriorityCategoriesText] = useState('')
+  const [seasonalBanner, setSeasonalBanner] = useState('')
+  const [savingSeasonal, setSavingSeasonal] = useState(false)
+
+  useEffect(() => {
+    return subscribeActiveSeasonalMode(
+      (cfg) => {
+        setSeasonalMode(cfg.mode || 'normal')
+        setSlaMultiplier(cfg.slaMultiplier ?? 1.0)
+        setPriorityCategoriesText((cfg.priorityCategories || []).join(', '))
+        setSeasonalBanner(cfg.bannerMessage || '')
+      },
+      () => {}
+    )
+  }, [])
   const [templateError, setTemplateError] = useState('')
 
   // Load general platform settings.
@@ -739,6 +762,107 @@ export function AdminSettingsPage() {
 
               <Button variant="destructive" size="sm">
                 {t('adminDeleteAll')}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Seasonal Risk Preparedness Mode */}
+        <Card data-testid="seasonal-mode-settings-card">
+          <CardHeader>
+            <CardTitle className="text-base">
+              Monsoon &amp; Seasonal Risk Preparedness Mode
+            </CardTitle>
+            <CardDescription>
+              Activate seasonal emergency modes to tighten SLA deadlines and auto-elevate high-risk categories to Urgent.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {SEASONAL_MODES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  data-testid={`seasonal-mode-btn-${m}`}
+                  onClick={() => {
+                    const preset = DEFAULT_SEASONAL_CONFIGS[m]
+                    setSeasonalMode(m)
+                    setSlaMultiplier(preset.slaMultiplier)
+                    setPriorityCategoriesText(preset.priorityCategories.join(', '))
+                    setSeasonalBanner(preset.bannerMessage)
+                  }}
+                  className={`rounded-lg border p-3 text-left text-xs font-semibold capitalize transition ${
+                    seasonalMode === m
+                      ? 'border-primary-600 bg-primary-50 text-primary-800 dark:border-primary-500 dark:bg-primary-950/40 dark:text-primary-200'
+                      : 'border-gray-200 dark:border-gray-800 text-gray-700 dark:text-gray-300'
+                  }`}
+                >
+                  {m} Mode
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label className="text-xs">SLA Multiplier (e.g. 0.5 = 2x faster)</Label>
+                <Input
+                  type="number"
+                  step="0.05"
+                  min="0.25"
+                  max="2"
+                  value={slaMultiplier}
+                  onChange={(e) => setSlaMultiplier(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Priority Categories (comma-separated)</Label>
+                <Input
+                  value={priorityCategoriesText}
+                  onChange={(e) => setPriorityCategoriesText(e.target.value)}
+                  placeholder="Water Leakage, Potholes & Road Damage"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs">Citizen Portal Banner Message</Label>
+              <Input
+                value={seasonalBanner}
+                onChange={(e) => setSeasonalBanner(e.target.value)}
+                placeholder="Monsoon Flood Watch Active..."
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                disabled={savingSeasonal}
+                onClick={async () => {
+                  setSavingSeasonal(true)
+                  try {
+                    await saveActiveSeasonalMode({
+                      mode: seasonalMode,
+                      slaMultiplier: Number(slaMultiplier) || 1.0,
+                      priorityCategories: priorityCategoriesText
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                      bannerMessage: seasonalBanner,
+                      actorUid: user?.uid,
+                    })
+                    toast.success(`Seasonal mode set to "${seasonalMode}"!`)
+                  } catch (err) {
+                    toast.error(err?.message || 'Failed to save seasonal mode')
+                  } finally {
+                    setSavingSeasonal(false)
+                  }
+                }}
+              >
+                {savingSeasonal ? 'Saving...' : 'Save Seasonal Mode'}
               </Button>
             </div>
           </CardContent>

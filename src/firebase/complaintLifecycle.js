@@ -3,6 +3,7 @@ import { db } from './services'
 import { addNotificationToBatch } from './notifications'
 import { buildComplaintEvent, stageChainedComplaintEvent } from './complaintEvents'
 import { evaluateCandidateOfficer, DEFAULT_MAX_CAPACITY } from './officerDispatch'
+import { areAllSubTicketsResolved } from './subTickets'
 import {
   DEFAULT_SLA_POLICY,
   DEFAULT_SLA_POLICY_VERSION,
@@ -43,6 +44,11 @@ export function commitComplaintTransition(
     }
 
     const nextStatus = changes.status || expectedStatus
+    if (nextStatus === 'Resolved' && !areAllSubTicketsResolved(complaint)) {
+      throw new Error(
+        'Cannot mark parent ticket Resolved until all linked department sub-tickets are Resolved.'
+      )
+    }
     const wasActive = ACTIVE_STATUSES.includes(complaint.status)
     const isNowTerminal = TERMINAL_STATUSES.includes(nextStatus)
 

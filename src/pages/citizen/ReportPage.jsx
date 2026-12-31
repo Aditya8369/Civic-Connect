@@ -19,7 +19,7 @@ import VoiceRecorder from '@/components/citizen/VoiceRecorder'
 import { buildBilingualComplaintFields } from '@/utils/voiceTranslation'
 import { AITriageCard } from '@/components/citizen/AITriageCard'
 import { analyzeComplaintPhoto } from '@/utils/aiTriage'
-import { getQrAssetByCode } from '@/firebase/qrAssets'
+import { checkWardTextSimilarity } from '@/utils/textSimilarity'
 import {
   buildOCRSuggestions,
   cleanOCRText,
@@ -145,31 +145,14 @@ export function ReportPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const assetParam = searchParams.get('asset')
-  const [scannedAssetCode, setScannedAssetCode] = useState('')
+  const [seasonalModeConfig, setSeasonalModeConfig] = useState(null)
 
   useEffect(() => {
-    if (!assetParam) return
-    let active = true
-    getQrAssetByCode(assetParam)
-      .then((asset) => {
-        if (!active || !asset) return
-        setScannedAssetCode(asset.assetCode)
-        if (asset.category) setCategory(asset.category)
-        if (asset.latitude !== null && asset.latitude !== undefined) {
-          setLatitude(String(asset.latitude))
-        }
-        if (asset.longitude !== null && asset.longitude !== undefined) {
-          setLongitude(String(asset.longitude))
-        }
-        if (asset.address) setAddress(asset.address)
-        toast.success(`Loaded municipal asset ${asset.assetCode} (${asset.assetType})`)
-      })
-      .catch(() => {})
-    return () => {
-      active = false
-    }
-  }, [assetParam])
+    return subscribeActiveSeasonalMode(
+      (cfg) => setSeasonalModeConfig(cfg),
+      () => {}
+    )
+  }, [])
   const requestedDraftId = searchParams.get("draft")
   const [editingDraftId, setEditingDraftId] = useState(null)
   const [savingDraft, setSavingDraft] = useState(false)
@@ -307,6 +290,8 @@ export function ReportPage() {
   const [nearbyDuplicates, setNearbyDuplicates] = useState([])
   const [similarDrawerOpen, setSimilarDrawerOpen] = useState(false)
   const [hasAcknowledgedDuplicate, setHasAcknowledgedDuplicate] = useState(false)
+  const [hasAcknowledgedTextSimilarity, setHasAcknowledgedTextSimilarity] = useState(false)
+  const [textSimilarityMatches, setTextSimilarityMatches] = useState([])
   const [endorsingMap, setEndorsingMap] = useState({})
   const pendingEndorsements = useRef(new Set())
   const lastCheckRequestId = useRef(0)
@@ -738,9 +723,35 @@ const remaining = getRemainingCooldown(user?.uid)
         const validation = validateComplaintPhoto(photoFile)
         if (!validation.valid) throw new Error(validation.error)
       }
+      const similarTextMatches = navigator.onLine
+        ? await checkWardTextSimilarity({
+            db,
+            title: fields.title,
+            description: fields.description,
+            wardId: resolvedJurisdiction?.wardId || null,
+          })
+        : []
+      const topTextMatch = similarTextMatches[0] || null
+      if (topTextMatch && !hasAcknowledgedTextSimilarity) {
+        setTextSimilarityMatches(similarTextMatches)
+        setHasAcknowledgedTextSimilarity(true)
+        toast.error(
+          `Similar report detected (${Math.round(topTextMatch.similarity * 100)}% text match with ${topTextMatch.complaintId}). Click Submit again to confirm.`
+        )
+        isSubmittingRef.current = false
+        setSubmitting(false)
+        return
+      }
+
       const complaint = {
         ...fields,
-        ...(scannedAssetCode ? { assetCode: scannedAssetCode } : {}),
+        ...(topTextMatch
+          ? {
+              textSimilarityFlag: true,
+              textSimilarityScore: topTextMatch.similarity,
+              textSimilarityMatchId: topTextMatch.complaintId,
+            }
+          : { textSimilarityFlag: false }),
         wardId: resolvedJurisdiction?.wardId || null,
         ward: resolvedJurisdiction?.wardId || null,
         wardName: resolvedJurisdiction?.wardName || null,
@@ -756,8 +767,8 @@ const remaining = getRemainingCooldown(user?.uid)
         audioMimeType: voiceNote?.contentType || null,
         transcript: voiceNote?.transcript || null,
         speechLanguage: voiceNote?.speechLanguage || null,
-        severity: triageSeverity || 'Medium',
-        priority: triageSeverity || 'Medium',
+        severity: resolvedPriority,
+        priority: resolvedPriority,
         aiTriage: aiTriageResult ? {
           category: aiTriageResult.category,
           department: aiTriageResult.department,

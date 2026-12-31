@@ -12,7 +12,9 @@ import {
   Share2,
   Wrench,
   X,
+  Scale,
 } from 'lucide-react'
+import { reviewOmbudsmanAppeal } from '@/firebase/appeals'
 import { doc, getDoc } from 'firebase/firestore'
 import toast from 'react-hot-toast'
 import { db } from '@/firebase/services'
@@ -626,6 +628,93 @@ export function AdminReportsPage() {
         onShowUrgentTickets={() => setShowUrgentOnly(true)}
       />
 
+      {complaints.some((c) => c.appeal?.status === 'Pending') && (
+        <Card className="mb-4 border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20" data-testid="ombudsman-appeals-queue">
+          <CardContent className="py-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Scale className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                  Ombudsman Appeals Queue
+                </h3>
+                <Badge variant="warning">
+                  {complaints.filter((c) => c.appeal?.status === 'Pending').length} Pending
+                </Badge>
+              </div>
+            </div>
+            <div className="divide-y divide-amber-200/70 dark:divide-amber-900/40">
+              {complaints
+                .filter((c) => c.appeal?.status === 'Pending')
+                .map((item) => (
+                  <div
+                    key={item.id}
+                    className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-gray-900 dark:text-white">
+                          {getDisplayId(item)}
+                        </span>
+                        <Badge variant={statusVariant[item.status] || 'secondary'}>
+                          {item.status}
+                        </Badge>
+                        <span className="text-xs text-gray-600 dark:text-gray-400">
+                          {item.category}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-700 dark:text-gray-300">
+                        Appeal reason: {item.appeal?.reason}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300"
+                        onClick={async () => {
+                          try {
+                            await reviewOmbudsmanAppeal({
+                              issueId: item.id,
+                              decision: 'Upheld',
+                              ombudsmanNotes: 'Appeal upheld by Ombudsman oversight.',
+                              reviewerUid: user?.uid,
+                            })
+                            toast.success(`Appeal upheld for ${getDisplayId(item)}`)
+                          } catch (err) {
+                            toast.error(err?.message || 'Failed to uphold appeal')
+                          }
+                        }}
+                      >
+                        Uphold &amp; Override
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={async () => {
+                          try {
+                            await reviewOmbudsmanAppeal({
+                              issueId: item.id,
+                              decision: 'Dismissed',
+                              ombudsmanNotes: 'Appeal dismissed after Ombudsman review.',
+                              reviewerUid: user?.uid,
+                            })
+                            toast.success(`Appeal dismissed for ${getDisplayId(item)}`)
+                          } catch (err) {
+                            toast.error(err?.message || 'Failed to dismiss appeal')
+                          }
+                        }}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <DepartmentScorecard
         complaints={complaints}
         onSelectDepartment={(dept) => {
@@ -1029,6 +1118,20 @@ export function AdminReportsPage() {
                           </Badge>
                         )
                       })()}
+                      {complaint.textSimilarityFlag && (
+                        <Badge
+                          variant="destructive"
+                          data-testid="text-similarity-badge"
+                          title={
+                            complaint.textSimilarityMatchId
+                              ? `Text similarity ${Math.round((complaint.textSimilarityScore || 0.85) * 100)}% with ${complaint.textSimilarityMatchId}`
+                              : 'High text similarity detected'
+                          }
+                          className="text-[10px] font-bold whitespace-nowrap"
+                        >
+                          Similar Text Alert
+                        </Badge>
+                      )}
                       <SlaBadge
                         complaint={complaint}
                         className="whitespace-nowrap"

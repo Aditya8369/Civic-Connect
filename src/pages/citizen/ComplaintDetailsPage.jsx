@@ -26,7 +26,9 @@ import {
   MessageSquare,
   Volume2,
   VolumeX,
+  Scale,
 } from 'lucide-react'
+import { isEligibleForOmbudsmanAppeal, submitOmbudsmanAppeal } from '@/firebase/appeals'
 import { speakResolutionUpdate, stopSpeechSynthesis } from '@/utils/voiceTranslation'
 import { doc, getDoc, collection, onSnapshot, serverTimestamp } from 'firebase/firestore'
 import { resolveCitizenComplaintDocumentId } from '@/firebase/complaintReferences'
@@ -441,6 +443,9 @@ export function ComplaintDetailsPage() {
   const [notFound, setNotFound] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [reopenOpen, setReopenOpen] = useState(false)
+  const [appealOpen, setAppealOpen] = useState(false)
+  const [appealReason, setAppealReason] = useState('')
+  const [appealSubmitting, setAppealSubmitting] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
   const [zoomOpen, setZoomOpen] = useState(false)
@@ -1653,6 +1658,102 @@ export function ComplaintDetailsPage() {
                 onClick={() => setZoomScale((s) => (s === 1 ? 1.75 : 1))}
               />
             </div>
+          </DialogContent>
+        </Dialog>
+
+        {(isEligibleForOmbudsmanAppeal(complaint) || complaint?.appeal?.status) && (
+          <Card className="mt-6 border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20">
+            <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Scale className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  <span className="text-sm font-semibold text-gray-900 dark:text-white">
+                    Ombudsman Escalation
+                  </span>
+                  {complaint?.appeal?.status && (
+                    <Badge
+                      variant={
+                        complaint.appeal.status === 'Upheld'
+                          ? 'success'
+                          : complaint.appeal.status === 'Dismissed'
+                            ? 'secondary'
+                            : 'warning'
+                      }
+                      data-testid="appeal-status-badge"
+                    >
+                      Appeal: {complaint.appeal.status}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-gray-600 dark:text-gray-400">
+                  {complaint?.appeal?.status
+                    ? complaint.appeal.ombudsmanNotes || `Reason: ${complaint.appeal.reason}`
+                    : 'This ticket is eligible for independent Ombudsman review due to rejection or extended SLA breach.'}
+                </p>
+              </div>
+              {!complaint?.appeal?.status && isEligibleForOmbudsmanAppeal(complaint) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 gap-1.5 border-amber-400 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/40"
+                  onClick={() => setAppealOpen(true)}
+                  data-testid="file-ombudsman-appeal-btn"
+                >
+                  <Scale className="h-3.5 w-3.5" />
+                  File Ombudsman Appeal
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        <Dialog open={appealOpen} onOpenChange={setAppealOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>File Ombudsman Appeal</DialogTitle>
+              <DialogDescription>
+                Explain why this rejected or severely overdue ticket ({getDisplayId(complaint)}) requires senior Ombudsman review.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-2">
+              <textarea
+                rows={4}
+                value={appealReason}
+                onChange={(e) => setAppealReason(e.target.value)}
+                placeholder="Describe why the rejection should be overturned or why urgent intervention is needed..."
+                className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                data-testid="appeal-reason-input"
+              />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setAppealOpen(false)} disabled={appealSubmitting}>
+                Cancel
+              </Button>
+              <Button
+                disabled={appealSubmitting || !appealReason.trim()}
+                onClick={async () => {
+                  setAppealSubmitting(true)
+                  try {
+                    await submitOmbudsmanAppeal({
+                      issueId: complaint.id,
+                      ticketId: getDisplayId(complaint),
+                      reason: appealReason,
+                      citizenUid: user?.uid,
+                    })
+                    toast.success('Ombudsman appeal submitted')
+                    setAppealOpen(false)
+                    setAppealReason('')
+                  } catch (err) {
+                    toast.error(err?.message || 'Failed to submit appeal')
+                  } finally {
+                    setAppealSubmitting(false)
+                  }
+                }}
+                data-testid="submit-appeal-btn"
+              >
+                {appealSubmitting ? 'Submitting...' : 'Submit Appeal'}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
 
