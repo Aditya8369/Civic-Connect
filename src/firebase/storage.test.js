@@ -150,6 +150,85 @@ describe('Firebase Storage Helper', () => {
     })
   })
 
+  describe('validateComplaintAttachmentMetadata', () => {
+    it('accepts valid JPEG metadata', () => {
+      const file = new File(['image'], 'photo.jpg', { type: 'image/jpeg' })
+
+      const result = validateComplaintAttachmentMetadata(file)
+
+      expect(result.valid).toBe(true)
+      expect(result.metadata).toEqual({
+        filename: 'photo.jpg',
+        extension: 'jpg',
+        mimeType: 'image/jpeg',
+        size: 5,
+      })
+    })
+
+    it('accepts PNG files with missing MIME metadata', () => {
+      const file = new File(['image'], 'photo.png', { type: '' })
+
+      const result = validateComplaintAttachmentMetadata(file)
+
+      expect(result.valid).toBe(true)
+      expect(result.metadata.mimeType).toBe('image/png')
+    })
+
+    it('rejects MIME and extension mismatches', () => {
+      const file = new File(['image'], 'photo.pdf', { type: 'image/jpeg' })
+
+      const result = validateComplaintAttachmentMetadata(file)
+
+      expect(result.valid).toBe(false)
+      expect(result.code).toBe('UNSUPPORTED_EXTENSION')
+    })
+
+    it('rejects mismatched image MIME and extension', () => {
+      const file = new File(['image'], 'photo.png', { type: 'image/jpeg' })
+
+      const result = validateComplaintAttachmentMetadata(file)
+
+      expect(result.valid).toBe(false)
+      expect(result.code).toBe('MIME_EXTENSION_MISMATCH')
+    })
+
+    it('rejects empty files', () => {
+      const file = new File([], 'photo.jpg', { type: 'image/jpeg' })
+
+      expect(validateComplaintAttachmentMetadata(file).code).toBe('EMPTY_FILE')
+    })
+
+    it('rejects files exceeding the size limit', () => {
+      const file = new File(
+        [new Uint8Array(MAX_PHOTO_SIZE_BYTES + 1)],
+        'photo.jpg',
+        { type: 'image/jpeg' }
+      )
+
+      expect(validateComplaintAttachmentMetadata(file).code).toBe('FILE_TOO_LARGE')
+    })
+
+    it('accepts files exactly at the size limit', () => {
+      const file = new File(
+        [new Uint8Array(MAX_PHOTO_SIZE_BYTES)],
+        'photo.jpg',
+        { type: 'image/jpeg' }
+      )
+
+      expect(validateComplaintAttachmentMetadata(file).valid).toBe(true)
+    })
+
+    it('does not mutate the original file metadata', () => {
+      const file = new File(['image'], 'my photo.jpg', { type: 'image/jpeg' })
+      const originalName = file.name
+      const originalType = file.type
+
+      validateComplaintAttachmentMetadata(file)
+
+      expect(file.name).toBe(originalName)
+      expect(file.type).toBe(originalType)
+    })
+  })
   describe('sanitizeFilename', () => {
     it('strips directory paths from filename', () => {
       expect(sanitizeFilename('../../../secret.jpg')).toBe('secret.jpg')
