@@ -42,6 +42,7 @@ const ProfilePage = lazy(() => import('@/pages/citizen/ProfilePage').then((m) =>
 const ComplaintDetailsPage = lazy(() => import('@/pages/citizen/ComplaintDetailsPage').then((m) => ({ default: m.ComplaintDetailsPage })))
 const HelpPage = lazy(() => import('@/pages/citizen/HelpPage').then((m) => ({ default: m.HelpPage })))
 const AccessibilityHubPage = lazy(() => import('@/pages/citizen/AccessibilityHubPage').then((m) => ({ default: m.AccessibilityHubPage })))
+const VolunteerPage = lazy(() => import('@/pages/citizen/VolunteerPage').then((m) => ({ default: m.VolunteerPage })))
 const ParticipatoryBudgetPage = lazy(() =>
   import('@/pages/citizen/ParticipatoryBudgetPage').then((m) => ({
     default: m.ParticipatoryBudgetPage,
@@ -112,6 +113,7 @@ export function AppRoutes() {
           <Route path="/complaints/:id" element={<ComplaintDetailsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/accessibility" element={<AccessibilityHubPage />} />
+          <Route path="/volunteer" element={<VolunteerPage />} />
           <Route path="/participatory-budget" element={<ParticipatoryBudgetPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/help" element={<HelpPage />} />
