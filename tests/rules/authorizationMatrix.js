@@ -118,6 +118,18 @@ export const FIRESTORE_MATRIX = Object.freeze([
       admin: { read: true, delete: false },
     },
   },
+  {
+    id: 'anomalyAlerts-server-written',
+    path: 'anomalyAlerts/alert-1',
+    description: 'Anomaly alerts are readable by admins only and written only by the backend',
+    operations: {
+      unauthenticated: { read: false, create: false, update: false, delete: false },
+      citizen: { read: false, create: false, update: false, delete: false },
+      officer: { read: false, create: false, update: false, delete: false },
+      department_lead: { read: false, create: false, update: false, delete: false },
+      admin: { read: true, create: false, update: false, delete: false },
+    },
+  },
 ])
 
 export const STORAGE_MATRIX = Object.freeze([

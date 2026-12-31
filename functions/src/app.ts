@@ -5,6 +5,7 @@ import { ApiError } from './middleware/auth.js'
 import { createSlidingWindowRateLimiter } from './middleware/rateLimit.js'
 import { systemRouter } from './routes/system.js'
 import { publicRouter } from './routes/public.js'
+import { anomaliesRouter } from './routes/anomalies.js'
 
 export interface CorrelatedRequest extends Request {
   id?: string
@@ -65,6 +66,7 @@ app.get('/health', (_req, res) => {
 app.use('/api/v1', createSlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 120 }))
 app.use('/api/v1/system', systemRouter)
 app.use('/api/v1/public', publicRouter)
+app.use('/api/v1/anomalies', anomaliesRouter)
 app.use((_req, _res, next) => next(new ApiError(404, 'Route not found.', 'not_found')))
 
 export const errorHandler: ErrorRequestHandler = (error, req: CorrelatedRequest, res, next) => {

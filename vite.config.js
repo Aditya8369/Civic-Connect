@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import fs from 'node:fs'
 import path from 'path'
+import { allowApiOriginInCsp, resolveApiBaseUrl } from './src/config/api.js'
 import { applyDevEmulatorCsp } from './src/utils/devEmulatorCsp.js'
 
 export default defineConfig(({ command, mode }) => {
@@ -29,6 +30,14 @@ export default defineConfig(({ command, mode }) => {
             useEmulators: env.VITE_USE_EMULATORS === 'true',
             emulators: emulatorConfig,
           })
+        },
+      },
+      {
+        name: 'civic-connect-api-csp',
+        transformIndexHtml(html) {
+          // Production builds never allow local emulator origins.
+          if (command === 'build' && env.VITE_USE_EMULATORS === 'true') return html
+          return allowApiOriginInCsp(html, resolveApiBaseUrl(env))
         },
       },
       VitePWA({

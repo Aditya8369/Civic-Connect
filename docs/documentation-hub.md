@@ -22,6 +22,8 @@ docs/
 └── operations-and-roadmap.md              # [Manual 5] Local Setup, Emulators, Deployment, Roadmap & Contributing
 ```
 
+Feature guide: [Complaint Anomaly Detection](anomaly-detection.md).
+
 ```mermaid
 graph TD
     Hub["docs/documentation-hub.md<br/><b>Manual 1: Documentation Hub</b><br/>Overview, Scope, Personas, Glossary"]

@@ -1550,6 +1550,17 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------------
+    // Complaint Anomaly Alerts (Admin only)
+    // Every write goes through /api/v1/anomalies, which uses the Admin SDK and
+    // enforces the allowed status changes. No client may write, admins included.
+    // ---------------------------------------------------------------------
+
+    match /anomalyAlerts/{alertId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // ---------------------------------------------------------------------
     // Predictive Civic Infrastructure Maintenance Engine (Admin & Officer)
     // ---------------------------------------------------------------------
 

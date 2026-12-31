@@ -223,6 +223,12 @@ erDiagram
 - Atomic ticket counter.
 - Field: `lastNumber` (monotonically increasing integer).
 
+#### 5. `anomalyAlerts` (`anomalyAlerts/{alertId}`)
+- Unusual daily increases in complaints, one document per ward, category and day.
+- Written only by the backend API; readable only by administrators.
+- Index Requirements: Composite index on `status` (Ascending) + `targetDate` (Descending).
+- See [Complaint Anomaly Detection](anomaly-detection.md) for the fields and method.
+
 ---
 
 ## 5. Architectural Decision Records (ADRs)
